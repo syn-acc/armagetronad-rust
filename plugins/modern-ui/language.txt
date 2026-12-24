@@ -54,7 +54,7 @@ mui_graphics	graphics
 mui_graphics_help	wall, floor and bike appearance.
 mui_looks	arena & camera presets
 mui_looks_help	a camera by a known player, or a pale or night arena.
-mui_full	fullscreen
+mui_full	window mode
 mui_full_help	windowed or fullscreen.
 mui_size	resolution
 mui_size_help	output size in pixels.
@@ -70,8 +70,8 @@ mui_dist	distance
 mui_dist_help	base distance of the custom camera behind the bike.
 mui_pitch	angle
 mui_pitch_help	tilt of the custom camera. negative values look down.
-mui_turn	turn speed
-mui_turn_help	how fast the custom camera follows a turn.
+mui_turn	turn smoothing (ms)
+mui_turn_help	time the custom camera takes to follow a turn.
 mui_fov	field of view
 mui_fov_help	change how much of the arena fits on screen.
 mui_axes	axes indicator
@@ -90,7 +90,7 @@ mui_rubber	rubber
 mui_rubber_help	show remaining rubber.
 mui_meters	meters & hints
 mui_meters_help	size, exact values, the original gauges, menu hint.
-mui_score	score / kills / deaths
+mui_score	score
 mui_score_help	show your match totals.
 mui_fastest	highest speed
 mui_fastest_help	show the fastest player and speed this round.
@@ -143,7 +143,52 @@ voting_menu_text	voting
 network_menu_text	more ways to connect
 game_settings_menu_text	practice settings
 sound_menu_text	sound
-mui_map	map
+mui_map	minimap
 mui_map_help	show the small map of the arena.
 plugins_no_preset	default
 plugins_preset_help	changes the settings that come with the preset. default puts yours back.
+
+main_menu_text	retrocycles
+ingame_menu_text	menu
+mui_cameras	camera presets
+mui_cameras_help	preview and apply a camera setup.
+mui_walls	wall presets
+mui_walls_help	preview and apply a wall texture.
+
+mui_sound	sound
+mui_sound_help	choose modern, legacy or off.
+mui_modern	modern
+mui_legacy	legacy
+mui_off	off
+menuitem_exit_text	back
+menuitem_exit_help	return to the previous menu.
+
+mui_font	font size
+mui_font_help	choose normal or small menu text.
+mui_normal	normal
+mui_small	small
+
+mui_profile my profile
+mui_profile_help your ranks and recent matches.
+mui_leaderboards leaderboards
+mui_leaderboards_help public rankings by game mode.
+
+mui_brake_value brake value
+mui_brake_value_help show brake remaining / maximum beside the meter.
+mui_rubber_value rubber value
+mui_rubber_value_help show rubber remaining / server maximum beside the meter.
+mui_meter_style meter style
+mui_meter_style_help modern bars or the original brake and rubber gauges.
+mui_meter_size meter size
+mui_meter_size_help size of the modern brake and rubber meters.
+mui_large large
+mui_extra extra large
+mui_clock_format clock format
+mui_clock_format_help display the clock in 12 or 24 hour format.
+mui_twelve_text 12 hour
+mui_twentyfour_text 24 hour
+mui_hint menu hint
+mui_hint_help show esc / menu in the top-right corner.
+
+mui_windowed_text	windowed
+mui_fullscreen_text	fullscreen

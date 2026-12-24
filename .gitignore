@@ -6,3 +6,4 @@ settings.cfg
 maps/
 screenshots/
 *.zip
+__pycache__/

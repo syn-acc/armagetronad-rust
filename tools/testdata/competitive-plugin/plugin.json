@@ -1,0 +1,21 @@
+{
+  "id": "modern-ui",
+  "name": "retrocycles competitive",
+  "version": "0.2.0",
+  "api": 3,
+  "author": "Ellis / retrocycles contributors",
+  "licence": "GPL-2.0-or-later; font Manrope under OFL-1.1",
+  "summary": "The competitive client interface: recorded match artwork, Manrope, compact menus and original audio.",
+  "permissions": [
+    "hud",
+    "game",
+    "settings",
+    "menu",
+    "sound",
+    "web",
+    "credentials"
+  ],
+  "hosts": [
+    "retrocyclesleague.com"
+  ]
+}

@@ -20,8 +20,16 @@ jobs:
           echo 'C:\msys64\mingw64\bin' >> "$GITHUB_PATH"
           echo 'RCL_CC=C:/msys64/mingw64/bin/gcc.exe' >> "$GITHUB_ENV"
       - run: cargo build --release --locked
+      - name: Pack and validate the bundled aesthetics plugin
+        run: |
+          python tools/plugin.py pack plugins/modern-ui
+          target/release/rcl.exe --plugin-check plugins/modern-ui.rclp
       - name: Damaged plugin packages for the tests
         run: python src/plug/test/packages.py target/packages
       - run: cargo test --release --locked
         env:
           RCL_PACKAGES: ${{ github.workspace }}/target/packages
+      - name: Packed aesthetics lifecycle and runtime budgets
+        run: cargo test --release --locked plug::aesthetics_acceptance -- --ignored --test-threads=1 --skip aesthetics_scoreboard_render_capture
+        env:
+          RCL_AESTHETICS: ${{ github.workspace }}/plugins/modern-ui.rclp

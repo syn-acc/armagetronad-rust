@@ -1,8 +1,8 @@
 {
   "title": "#E0E8F7",
-  "text": "#C4CBD6",
-  "selected": "#FFFFFF",
-  "help": "#8C97A8",
+  "text": "#E0E8F7",
+  "selected": "#E3FF38",
+  "help": "#E0E8F7",
   "arrows": "#66808F",
   "mark": "#E3FF38",
   "mouse": true,
@@ -12,5 +12,138 @@
   "sliders": true,
   "rows": 0.7,
   "heading": 2.6,
-  "edge": 0.22
+  "edge": 0.22,
+  "layout": {
+    "bottom": -0.645,
+    "help_y": -0.74,
+    "text_size": 0.0975,
+    "primary_size": 0.1375,
+    "title_size": 0.117,
+    "help_size": 0.05375
+  },
+  "screens": {
+    "main": {
+      "left": -0.78,
+      "top": 0.09,
+      "bottom": -0.495,
+      "text_size": 0.08125,
+      "title_size": 0.215,
+      "title_y": 0.48,
+      "help_x": -0.78,
+      "help_y": -0.8,
+      "primary_size": 0.1375
+    },
+    "pause": {
+      "left": -0.44,
+      "top": 0.32,
+      "bottom": -0.495,
+      "title_y": 0.5136,
+      "help_y": -0.59
+    },
+    "play": {
+      "left": -0.78,
+      "top": 0.2,
+      "bottom": -0.495,
+      "title_y": 0.3936,
+      "help_y": -0.59
+    },
+    "mui_settings": {
+      "left": -0.68,
+      "top": 0.28,
+      "title_y": 0.4736,
+      "help_y": -0.74
+    },
+    "mui_match": {
+      "left": -0.68,
+      "top": 0.28,
+      "title_y": 0.4736,
+      "help_y": -0.74
+    },
+    "display": {
+      "left": -0.6,
+      "top": 0.43,
+      "title_y": 0.6236,
+      "plain": true,
+      "help_y": -0.74
+    },
+    "plugin:modern-ui:help": {
+      "left": -0.87,
+      "top": 0.51,
+      "title_y": 0.7036,
+      "plain": true,
+      "help_y": -0.74
+    },
+    "plugin:modern-ui:cameras": {
+      "left": -0.78,
+      "top": 0.43,
+      "bottom": -0.665,
+      "text_size": 0.0975,
+      "title_size": 0.117,
+      "title_y": 0.6236,
+      "help_y": -0.76
+    },
+    "plugin:modern-ui:walls": {
+      "left": -0.78,
+      "top": 0.43,
+      "bottom": -0.665,
+      "text_size": 0.0975,
+      "title_size": 0.117,
+      "title_y": 0.6236,
+      "help_y": -0.76
+    },
+    "browser": {
+      "left": -0.92,
+      "top": 0.51,
+      "bottom": -0.55,
+      "help_y": -0.74
+    },
+    "hud": {
+      "left": -0.64,
+      "top": 0.64,
+      "bottom": -0.705,
+      "title_y": 0.8336,
+      "text_size": 0.0975,
+      "plain": true,
+      "help_y": -0.8
+    },
+    "mui_visuals": {
+      "left": -0.6,
+      "top": 0.33,
+      "title_y": 0.5236,
+      "plain": true,
+      "help_y": -0.74
+    },
+    "mui_graphics": {
+      "left": -0.6,
+      "top": 0.33,
+      "title_y": 0.5236,
+      "plain": true,
+      "help_y": -0.74
+    },
+    "player": {
+      "left": -0.42,
+      "plain": true,
+      "help_y": -0.74
+    },
+    "mui_colours": {
+      "left": -0.42,
+      "plain": true,
+      "help_y": -0.74
+    },
+    "camera": {
+      "left": -0.42,
+      "plain": true,
+      "help_y": -0.74
+    },
+    "keys_all": {
+      "left": -0.42,
+      "plain": true,
+      "help_y": -0.74
+    },
+    "mui_import": {
+      "left": -0.58,
+      "plain": true,
+      "help_y": -0.74
+    }
+  }
 }

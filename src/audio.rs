@@ -20,6 +20,11 @@ fn rate(k: Kind) -> f64 { if k == Kind::Engine { 22050.0 } else { 11025.0 } }
 /// Plugins' sounds: in place of the engine, the turn, the spark and the explosion, and those they play themselves.
 type Sound = (Vec<f32>, f64);
 static SKIN: Mutex<[Option<Sound>; 6]> = Mutex::new([None, None, None, None, None, None]);
+static BALANCE: Mutex<(f32, f64)> = Mutex::new((1.0, 1.0));
+/// Plugin-only game gain, separate from menu/feedback volume. Original banks
+/// and disabling the plugin restore unity gain without rewriting user settings.
+pub fn balance(game: f32, watched_turn: f64) { if let Ok(mut b) = BALANCE.lock() { *b = (game, watched_turn); } }
+pub fn watched_turn_gain() -> f64 { BALANCE.lock().map_or(1.0, |b| b.1) }
 /// A plugin's sound for moving in a menu (0) and for choosing (1). The original has none.
 pub fn menu(i: usize) { let s = SKIN.lock().ok().and_then(|k| k[4 + i].clone()); if let Some(s) = s { play(s, 1.0) } }
 struct Extra { s: std::sync::Arc<Sound>, at: f64, loud: f32 }
@@ -48,6 +53,7 @@ pub fn silence() { if let Ok(mut v) = VOICES.lock() { v.clear() } }
 
 fn fill(b: &mut [i16]) {
     let mut m = vec![0f32; b.len()];
+    let game_gain = BALANCE.lock().map_or(1.0, |b| b.0);
     if let (Ok(mut v), Ok(skin)) = (VOICES.lock(), SKIN.lock()) {
         v.sort_by(|a, b| (b.l + b.r).total_cmp(&(a.l + a.r)));
         let most = MOST.load(std::sync::atomic::Ordering::Relaxed);
@@ -58,7 +64,7 @@ fn fill(b: &mut [i16]) {
                 for o in m.chunks_mut(2) {
                     if x.at as usize >= s.len() { if x.kind == Kind::Engine { x.at %= s.len() as f64 } else { break } }
                     let q = between(s, x.at) * 32768.0;
-                    o[0] += q * x.l; o[1] += q * x.r;
+                    o[0] += q * x.l * game_gain; o[1] += q * x.r * game_gain;
                     x.at += step;
                 }
                 continue;
@@ -67,7 +73,7 @@ fn fill(b: &mut [i16]) {
             for o in m.chunks_mut(2) {
                 if x.at as usize >= s.len() { if x.kind == Kind::Engine { x.at %= s.len() as f64 } else { break } }
                 let q = (s[x.at as usize] as f32 - 128.0) * 256.0;
-                o[0] += q * x.l; o[1] += q * x.r;
+                o[0] += q * x.l * game_gain; o[1] += q * x.r * game_gain;
                 x.at += step;
             }
         }
@@ -110,5 +116,28 @@ mod tests {
         assert!(b[..4000].iter().any(|x| x.unsigned_abs() > 1500));
         assert_eq!(VOICES.lock().unwrap().len(), 1, "the explosion is over, the engine runs on");
         sweep(); sweep(); assert!(VOICES.lock().unwrap().is_empty());
+
+        // Mix existing source samples at both levels. Game audio doubles while
+        // menu feedback is byte-identical; resetting the bank restores unity.
+        let turn=crate::plug::pack::wav(include_bytes!("../plugins/modern-ui/sound/turn.wav")).unwrap();
+        let focus=crate::plug::pack::wav(include_bytes!("../plugins/modern-ui/sound/menu_move.wav")).unwrap();
+        skin(Kind::Turn as usize,Some(turn));
+        let game=|gain| {
+            silence();EXTRA.lock().unwrap().clear();balance(gain,4.0);
+            hit(Kind::Turn,1);set(Kind::Turn,1,5.0,0.1,0.05);
+            let mut out=vec![0;2000];fill(&mut out);out
+        };
+        let (quiet,louder)=(game(1.0),game(2.0));
+        assert!(quiet.iter().any(|x|x.abs()>100));
+        assert!(quiet.iter().zip(&louder).all(|(a,b)|(*b as i32-2*(*a as i32)).abs()<=1));
+        assert!(louder.iter().all(|x|x.unsigned_abs()<32000));
+        assert_eq!(watched_turn_gain(),4.0);
+        let menu=|gain| {
+            silence();EXTRA.lock().unwrap().clear();balance(gain,4.0);play(focus.clone(),1.0);
+            let mut out=vec![0;2000];fill(&mut out);out
+        };
+        assert_eq!(menu(1.0),menu(2.0));
+        balance(1.0,1.0);skin(Kind::Turn as usize,None);EXTRA.lock().unwrap().clear();silence();
+        assert_eq!(watched_turn_gain(),1.0);
     }
 }

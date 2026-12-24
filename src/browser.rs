@@ -6,6 +6,8 @@ use std::net::{SocketAddr, ToSocketAddrs, UdpSocket};
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
 use std::time::{Duration, Instant};
 
+mod skin;
+
 const MASTERS: [&str; 4] = ["master1.armagetronad.org:4533", "master2.armagetronad.org:4533", "master3.armagetronad.net:4533", "master4.armagetronad.net:4533"];
 /// The newest protocol version this client speaks.
 const OURS: i32 = 18;
@@ -18,7 +20,7 @@ const AGAIN: Duration = Duration::from_millis(500);
 const TIMES: u8 = 4;
 
 /// What the threads report.
-enum News { Line(String), Found(String, u16), Listed, Failed(&'static str), Answer(SocketAddr, f64, Vec<u16>), Silent(SocketAddr) }
+enum News { Line(String), Found(String, u16), Resolved(String, SocketAddr), Listed, Failed(&'static str), Answer(SocketAddr, f64, Vec<u16>), Silent(SocketAddr) }
 enum Ask { One(SocketAddr), Near(String, u16, u16) }
 
 #[derive(Clone, Default)]
@@ -57,7 +59,7 @@ fn shelf() -> std::path::PathBuf { std::env::current_exe().unwrap_or_default().w
 
 pub struct Browser {
     rep: Option<(u32, char, f64, f64)>, pub m: Menu, all: Vec<Server>, show: Vec<usize>, t0: Instant, find: String, key: usize, sorted: f64, last_key: f64, last_refresh: f64, last_poll: f64, want: f32, seen: f64, friends: bool,
-    lan: Option<(String, u16, u16)>, news: Receiver<News>, ask: Sender<Ask>,
+    navigated: bool, view_aspect: f32, search_forced: bool, ascending: bool, lan: Option<(String, u16, u16)>, news: Receiver<News>, ask: Sender<Ask>,
     /// still fetching the list: the console has the screen
     pub loading: bool, found: usize,
     /// for the console, and a message for the whole screen
@@ -143,7 +145,7 @@ fn asker(sock: UdpSocket, rx: Receiver<Ask>, tx: Sender<News>) -> Option<()> {
 impl Browser {
     pub fn new(cfg: &Cfg, lan: bool) -> Browser {
         let mut m = Menu::new("browser", "Server Browser".into());
-        m.below = 0.1; m.sel = 0;
+        m.below = 0.1; m.sel = 0; if skinned() { m.off = 0.0 }
         let port = |k| cfg.i(k).clamp(1024, 65535) as u16;
         let ((tx, news), (ask, rx)) = (channel(), channel());
         if let Ok(s) = UdpSocket::bind("0.0.0.0:0") {
@@ -152,10 +154,23 @@ impl Browser {
             std::thread::spawn(move || asker(s, rx, tx));
         }
         let near = lan.then(|| (cfg.s("LAN_ADDRESS").to_string(), port("PORT_MIN"), port("PORT_MAX").min(port("PORT_MIN").saturating_add(200))));
-        let mut b = Browser { rep: None, m, all: vec![], show: vec![], t0: Instant::now(), find: String::new(), key: 3, sorted: -9.0, last_key: 0.0, last_refresh: -9.0, last_poll: -9.0, want: -0.9, seen: 0.0, friends: cfg.b("ENABLE_FRIENDS"), lan: near, news, ask, loading: true, found: 0, lines: vec![], fail: None };
+        let mut b = Browser { rep: None, m, all: vec![], show: vec![], t0: Instant::now(), find: String::new(), key: if skinned() { 2 } else { 3 }, sorted: -9.0, last_key: 0.0, last_refresh: -9.0, last_poll: -9.0, want: -0.9, seen: 0.0, friends: cfg.b("ENABLE_FRIENDS"), navigated: false, view_aspect: 1.0, search_forced: false, ascending: false, lan: near, news, ask, loading: true, found: 0, lines: vec![], fail: None };
         if lan { b.lines.push(t("network_master_reqlist")); b.call() } else {
             // those we know are asked while the master is still busy, the best ones first
             b.all = std::fs::read_to_string(shelf()).unwrap_or_default().lines().filter_map(Server::kept).collect();
+            if skinned() { for i in 1..=10 {
+                let host = cfg.s(&format!("BOOKMARK_{i}_ADDRESS")); let port = cfg.i(&format!("BOOKMARK_{i}_PORT"));
+                if host.is_empty() || !(1..=65535).contains(&port) { continue }
+                let addr = format!("{host}:{port}");
+                if !b.all.iter().any(|s| s.addr == addr) {
+                    let at = addr.parse().ok(); let title = cfg.s(&format!("BOOKMARK_{i}_NAME"));
+                    if at.is_none() {
+                        let tx = tx.clone(); let addr = addr.clone();
+                        std::thread::spawn(move || { if let Some(at) = addr.to_socket_addrs().ok().and_then(|mut a| a.find(|a| a.is_ipv4())) { let _ = tx.send(News::Resolved(addr, at)); } });
+                    }
+                    b.all.push(Server { name: if title.is_empty() { addr.clone() } else { title.into() }, addr, at, ping: 10.0, kept: true, ..Default::default() });
+                }
+            } }
             b.all.sort_by_key(|s| -s.score);
             b.ask_all();
             let own = cfg.s("MASTER_SERVER").to_string();
@@ -181,9 +196,10 @@ impl Browser {
             match n {
                 News::Line(s) => if self.loading { self.lines.push(s) },
                 News::Found(a, p) => { self.give(&a, p); if !self.loading { self.sorted = -9.0 } }
+                News::Resolved(addr, at) => if let Some(s) = self.all.iter_mut().find(|s| s.addr == addr) { s.at = Some(at); let _ = self.ask.send(Ask::One(at)); },
                 News::Listed => {
                     // what the master no longer has goes, unless we like it
-                    self.all.retain_mut(|s| s.listed || s.bias > 0 && { s.bias -= 10; true });
+                    self.all.retain_mut(|s| s.listed || skinned() && s.kept || s.bias > 0 && { s.bias -= 10; true });
                     self.save(); self.enter(cfg)
                 }
                 News::Failed(w) => if self.loading { self.fail = Some(w); self.enter(cfg) },
@@ -197,10 +213,10 @@ impl Browser {
         if self.lan.is_some() && self.now() - self.seen > 10.0 { self.seen = self.now(); self.call() }
     }
     /// The list is complete, or there will not be a newer one: the menu opens.
-    fn enter(&mut self, cfg: &Cfg) { if self.loading { self.loading = false; self.seen = self.now(); self.sort(cfg); self.m.sel = 0 } }
+    fn enter(&mut self, cfg: &Cfg) { if self.loading { self.loading = false; self.seen = self.now(); self.sort(cfg); self.m.sel = if skinned() && !self.search_forced && !self.show.is_empty() { 1 } else { 0 } } }
     fn save(&self) { if self.lan.is_none() && !cfg!(test) { let _ = std::fs::write(shelf(), self.all.iter().map(|s| s.line() + "\n").collect::<String>()); } }
     fn sort(&mut self, cfg: &Cfg) {
-        let keep = self.m.sel.checked_sub(1).and_then(|i| self.show.get(i)).copied();
+        let keep = self.m.sel.checked_sub(1).filter(|_| !skinned() || self.navigated).and_then(|i| self.show.get(i)).copied();
         self.sorted = self.now();
         let find = self.find.to_lowercase();
         let pals: Vec<String> = (1..=10).map(|i| cfg.s(&format!("FRIEND_{i}")).to_string()).filter(|s| !s.is_empty()).collect();
@@ -208,12 +224,12 @@ impl Browser {
         let low = |s: &str| if case { s.to_string() } else { s.to_lowercase() };
         for s in &mut self.all { s.kept = (1..=10).any(|i| { let a = cfg.s(&format!("BOOKMARK_{i}_ADDRESS")); !a.is_empty() && s.addr == format!("{a}:{}", cfg.i(&format!("BOOKMARK_{i}_PORT")).max(1)) }) }
         let with: Vec<usize> = (0..self.all.len()).filter(|i| { let s = &self.all[*i];
-            if !find.is_empty() { plain(&s.name).to_lowercase().contains(&find) } else if self.friends && !pals.is_empty() { pals.iter().any(|p| low(&s.names).contains(&low(p))) } else { true } }).collect();
+            if !find.is_empty() { plain(&s.name).to_lowercase().contains(&find) || skinned() && plain(&s.names).to_lowercase().contains(&find) } else if self.friends && !pals.is_empty() { pals.iter().any(|p| low(&s.names).contains(&low(p))) } else { true } }).collect();
         self.show = if with.is_empty() && find.is_empty() { (0..self.all.len()).collect() } else { with };
         let a = &self.all;
-        let key = self.key;
+        let key = self.key; let reverse = skinned() && self.ascending;
         self.show.sort_by(|x, y| { let (p, q) = (&a[*x], &a[*y]);
-            match key { 0 => p.dead().cmp(&q.dead()).then_with(|| plain(&p.name).to_lowercase().cmp(&plain(&q.name).to_lowercase())), 1 => p.ping.total_cmp(&q.ping), 2 => q.users.cmp(&p.users), _ => q.score.cmp(&p.score).then(p.dead().cmp(&q.dead())) }.then(p.polling().cmp(&q.polling())) });
+            (if skinned() { q.kept.cmp(&p.kept) } else { std::cmp::Ordering::Equal }).then_with(|| { let order = match key { 0 => p.dead().cmp(&q.dead()).then_with(|| plain(&p.name).to_lowercase().cmp(&plain(&q.name).to_lowercase())), 1 => p.ping.total_cmp(&q.ping), 2 => q.users.cmp(&p.users), _ => q.score.cmp(&p.score).then(p.dead().cmp(&q.dead())) }; if reverse { order.reverse() } else { order } }).then(p.polling().cmp(&q.polling())) });
         while self.m.items.len() < self.show.len().max(1) + 1 { self.m.add(Kind::Note, String::new(), String::new()) }
         self.m.items.truncate(self.show.len().max(1) + 1);
         if let Some(k) = keep.and_then(|k| self.show.iter().position(|i| *i == k)) { self.m.sel = k + 1 }
@@ -227,7 +243,7 @@ impl Browser {
     }
     /// The answer is `connect ADDRESS NAME` or `close`.
     pub fn key(&mut self, k: u32, c: char, cfg: &mut Cfg) -> Option<String> {
-        if self.loading { if k == 27 { self.enter(cfg) } return None }
+        if self.loading && !skinned() { if k == 27 { self.enter(cfg) } return None }
         if k == 0 && self.m.sel == 0 || matches!(k, 8 | 0x21 | 0x22 | 0x25..=0x28 | 0x2E) { self.rep = Some((k, c, self.now() + 0.2, 0.2 * 0.71)) } else if k == 13 || k == 27 { self.rep = None }
         self.act(k, c, cfg)
     }
@@ -235,10 +251,12 @@ impl Browser {
         self.last_key = self.now();
         let n = self.m.items.len();
         let on = self.m.sel.checked_sub(1).and_then(|i| self.show.get(i)).copied();
+        if skinned() && matches!(k, 0x26 | 0x28 | 0x21 | 0x22 | 0x23) { self.navigated = true; }
+        if skinned() && (k == 0xBF || c == '/' && self.m.sel != 0) { self.search_forced = true; self.m.sel = 0; self.m.cur = self.find.chars().count(); return None }
         let mut find: Vec<char> = self.find.chars().collect();
         let text = self.m.sel == 0;
         match k {
-            27 if text && !find.is_empty() => { self.find.clear(); self.m.cur = 0; self.sort(cfg) }
+            27 if text && !find.is_empty() => { self.find.clear(); self.m.cur = 0; if skinned() { self.reset_list() } self.sort(cfg) }
             27 => return Some("close".into()),
             0x26 => self.m.sel = self.m.sel.saturating_sub(1),
             0x28 => self.m.sel = (self.m.sel + 1).min(n - 1),
@@ -246,13 +264,13 @@ impl Browser {
             0x22 => self.m.sel = (self.m.sel + 10).min(n - 1),
             0x25 if text && !find.is_empty() => self.m.cur = self.m.cur.saturating_sub(1),
             0x27 if text && !find.is_empty() => self.m.cur = (self.m.cur + 1).min(find.len()),
-            0x25 | 0x27 => { self.key = (self.key + if k == 0x25 { 3 } else { 1 }) % 4; self.sort(cfg) }
+            0x25 | 0x27 => { let count = if skinned() { 3 } else { 4 }; self.key = (self.key + if k == 0x25 { count - 1 } else { 1 }) % count; if skinned() { self.reset_list() } self.sort(cfg) }
             0x24 => self.m.sel = 0,
             0x23 => self.m.sel = n - 1,
             13 => return on.map(|i| format!("connect {} {}", self.all[i].addr, self.all[i].name)),
-            8 if text => if self.m.cur > 0 { self.m.cur -= 1; find.remove(self.m.cur); self.find = find.iter().collect(); self.sort(cfg) },
-            0x2E if text => if self.m.cur < find.len() { find.remove(self.m.cur); self.find = find.iter().collect(); self.sort(cfg) },
-            _ if text => if c >= ' ' && (c as u32) < 256 && find.len() < 64 { find.insert(self.m.cur, c); self.m.cur += 1; self.find = find.iter().collect(); self.sort(cfg) },
+            8 if text => if self.m.cur > 0 { self.m.cur -= 1; find.remove(self.m.cur); self.find = find.iter().collect(); if skinned() { self.reset_list() } self.sort(cfg) },
+            0x2E if text => if self.m.cur < find.len() { find.remove(self.m.cur); self.find = find.iter().collect(); if skinned() { self.reset_list() } self.sort(cfg) },
+            _ if text => if c >= ' ' && (c as u32) < 256 && find.len() < 64 { find.insert(self.m.cur, c); self.m.cur += 1; self.find = find.iter().collect(); if skinned() { self.reset_list() } self.sort(cfg) },
             0x52 => if self.now() - self.last_refresh > 2.0 { self.last_refresh = self.now(); self.ask_all(); self.call() },
             0x4D => { self.friends = !self.friends; self.sort(cfg) }
             _ => if let Some(s) = on.and_then(|i| self.all.get_mut(i)) { match c {
@@ -271,6 +289,7 @@ impl Browser {
         None
     }
     pub fn draw(&mut self, r: &mut Renderer, clock: f64, ts: f32, frame: u32) {
+        if skinned() { return self.draw_skin(r, frame) }
         let bottom = (self.m.below - 1.0 - if self.m.below - 1.0 > self.want { ts } else { 0.0 }).max(self.want);
         self.m.below = bottom + 1.0;
         self.m.scroll(ts);
@@ -342,6 +361,33 @@ fn row(r: &mut Renderer, y: f32, c: C4, name: &str, score: &str, users: &str, pi
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn competitive_browser_keeps_favourites_and_resets_search_and_sort() {
+        struct Skin;
+        impl Drop for Skin { fn drop(&mut self) { dress(&Default::default()); } }
+        let _skin = Skin; dress(&crate::plug::pack::style(include_bytes!("../plugins/modern-ui/style.json")).unwrap());
+        let mut cfg = Cfg::new();
+        cfg.set("BOOKMARK_1_ADDRESS", "127.0.0.1"); cfg.set("BOOKMARK_1_PORT", "4534");
+        let mut b = Browser::new(&cfg, true);
+        b.all = (1..=20).map(|i| Server { addr: format!("127.0.0.{i}:4534"), name: format!("server {i}"), names: if i == 5 { "Ellis\nOther".into() } else { String::new() }, users: i, known: true, ..Default::default() }).collect();
+        b.enter(&cfg);
+        assert_eq!(b.show[0], 0, "favourites precede the busiest server"); assert_eq!(b.m.sel, 1);
+        b.key(0x28, '\0', &mut cfg); let selected = b.show[b.m.sel-1];
+        b.all[10].users = 99; b.sort(&cfg);
+        assert_eq!(b.show[b.m.sel-1], selected, "discovery preserves deliberate navigation");
+        b.m.off = 5.0;
+        b.click(0x201, 0.71, 0.535, &mut cfg);
+        assert_eq!((b.key,b.m.sel,b.m.off,b.navigated), (1,1,0.0,false));
+        b.click(0x201, 0.71, 0.535, &mut cfg); assert!(b.ascending); assert_eq!(b.show[0], 0);
+        b.key(0xBF, '/', &mut cfg);
+        for c in "ellis".chars() { b.key(0, c, &mut cfg); }
+        assert_eq!(b.show, vec![4]); assert_eq!((b.m.sel,b.m.off), (0,0.0));
+        assert!(!b.point(-0.5, 0.445), "hover leaves explicit search focus intact");
+        assert_eq!(b.click(0x201, -0.5, 0.445, &mut cfg), Some("connect 127.0.0.5:4534 server 5".into()));
+        b.click(0x201, 0.85, 0.65, &mut cfg); assert_eq!((b.find.as_str(),b.m.cur,b.show.len()), ("",0,20));
+        b.view_aspect = 0.75;
+        assert_eq!(b.click(0x201, -0.8*0.75, -0.91, &mut cfg), Some("close".into()));
+        assert_eq!(b.click(0x201, 0.99, 0.445, &mut cfg), None);
+    }
     #[test] fn a_server_answer_is_read_and_rated() {
         let mut d = vec![];
         put_int(&mut d, 4534); put_str(&mut d, "");

@@ -63,10 +63,14 @@ fn menus(b: &[u8]) -> Result<String, String> {
         let ok = !w.is_empty() && w.iter().all(|x| !x.is_empty()) && (w[0] == "=" || inside) && match (w[0], w.len()) {
             ("=", 3) => id(w[1]) && !w[1].starts_with("plug"), ("=", 4) => id(w[1]) && !w[1].starts_with("plug") && number(w[3]).is_some_and(|x| x.abs() <= 1.0),
             (">", 3) => id(w[1]), ("gap", 1) => true,
+            ("corner", 4) => w[1].strip_prefix("plug:").and_then(|p| p.split_once(':')).is_some_and(|(a, b)| id_ok(a) && key_ok(b)),
             ("!", 4) => DO.contains(&w[1]) || w[1].strip_prefix("looks:").is_some_and(id_ok) || w[1].strip_prefix("plug:").is_some_and(|p| { let (a, b) = p.split_once(':').unwrap_or((p, "")); id_ok(a) && (b.is_empty() || key_ok(b)) }),
-            ("t", 4) => set(w[1]), ("c", 4) => w[1].starts_with("COLOR_") && set(w[1]), ("w", 4) => w[1] == "WINDOW_SIZE",
+            ("t", 4) => set(w[1]), ("c", 4) => w[1].starts_with("COLOR_") && set(w[1]), ("w", 4) => ["WINDOW_SIZE",".DISPLAY_WINDOW_SIZE"].contains(&w[1]),
             ("x" | "C", 5) => set(w[1]) && w[2].parse::<usize>().is_ok_and(|n| (1..=1000).contains(&n)),
             ("i" | "r", 7) => set(w[1]) && matches!((number(w[2]), number(w[3]), number(w[4])), (Some(a), Some(b), Some(s)) if a < b && s > 0.0),
+            ("q", 5) => id_ok(w[1]) && key_ok(w[2]),
+            ("v", 6..=45) => id_ok(w[1]) && key_ok(w[2]) && w[5..].iter().all(|x| x.split_once(':').is_some_and(|(v,k)| key_ok(v) && key_ok(k))),
+            ("p", 6..=45) => id_ok(w[1]) && key_ok(w[2]) && w[5..].iter().all(|x| x.split_once(':').is_some_and(|(v, k)| key_ok(v) && key_ok(k))),
             ("s", 5..=60) => set(w[1]) && w[4..].iter().all(|x| x.split_once(':').is_some_and(|(a, b)| !a.is_empty() && !b.is_empty())),
             _ => false,
         };
@@ -107,18 +111,24 @@ pub fn apply(l: &mut Look, all: &[&Plugin], cfg: &Cfg, r: &mut Renderer) {
     for (i, n) in PICTURES.iter().enumerate() {
         let f = find(&format!("textures/{n}.png"));
         if f.as_ref().map(|f| &f.0) != l.from.get(*n) {
-            let mut p = f.as_ref().and_then(|f| png(f.1).ok());
-            // nobody sees through a cycle's wall: the original's lets no light through either
-            if *n == "dir_wall" { for a in p.iter_mut().flat_map(|p| p.2.iter_mut().skip(3).step_by(4)) { *a = 255 } }
+            let p = f.as_ref().and_then(|f| png(f.1).ok());
+            // Preserve the provided texture, including the source glass-wall alpha.
             r.skin(i, p)
         }
         if let Some(f) = f { now.insert(n.to_string(), f.0); }
     }
+    let bank = find("sound.json");
+    let changed_bank = bank.as_ref().map(|f| &f.0) != l.from.get("sound_bank");
+    let mode = bank.as_ref().and_then(|f| sound_bank(f.1).ok());
+    if changed_bank { audio::balance(mode.map_or(1.0, |m| m.game_gain), mode.map_or(1.0, |m| m.watched_turn_gain)); }
     for (i, n) in SOUNDS.iter().enumerate() {
         let f = find(&format!("sound/{n}.wav"));
-        if f.as_ref().map(|f| &f.0) != l.from.get(*n) { audio::skin(i, f.as_ref().and_then(|f| wav(f.1).ok())) }
+        if changed_bank || f.as_ref().map(|f| &f.0) != l.from.get(*n) {
+            audio::skin(i, match mode.map(|m|m.kind) { Some("original") => None, Some("silent") => Some((vec![0.0; 32], 22050.0)), _ => f.as_ref().and_then(|f| wav(f.1).ok()) })
+        }
         if let Some(f) = f { now.insert(n.to_string(), f.0); }
     }
+    if let Some(bank) = bank { now.insert("sound_bank".into(), bank.0); }
     for (i, n) in arena::MODELS.iter().enumerate() {
         let f = [".obj", ".mod"].iter().find_map(|e| find(&format!("models/{n}{e}")));
         if f.as_ref().map(|f| &f.0) != l.from.get(&format!("model {n}")) { r.shape(i, f.as_ref().and_then(|f| arena::shape(i, &f.0, f.1).ok())) }
@@ -131,10 +141,21 @@ pub fn apply(l: &mut Look, all: &[&Plugin], cfg: &Cfg, r: &mut Renderer) {
     for p in all {
         if let Some(b) = p.files.get("language.txt") { words.extend(language(b).unwrap_or_default()) }
         if let Some(b) = p.files.get("menus.txt") { table += &menus(b).unwrap_or_default() }
-        for n in std::iter::once("style.json".to_string()).chain(p.chosen(cfg).into_iter().map(|c| format!("presets/{c}/style.json"))) { if let Some(s) = p.files.get(&n).and_then(|b| super::pack::style(b).ok()) { for (k, c) in s.colors { style.colors.retain(|x| x.0 != k); style.colors.push((k, c)) } style.mouse = s.mouse.or(style.mouse); style.left = s.left.or(style.left); style.proportional = s.proportional.or(style.proportional); style.rows = s.rows.or(style.rows); style.lower = s.lower.or(style.lower); style.sliders = s.sliders.or(style.sliders); style.heading = s.heading.or(style.heading); style.edge = s.edge.or(style.edge); } }
+        for n in std::iter::once("style.json".to_string()).chain(p.chosen(cfg).into_iter().map(|c| format!("presets/{c}/style.json"))) { if let Some(s) = p.files.get(&n).and_then(|b| super::pack::style(b).ok()) { for (k, c) in s.colors { style.colors.retain(|x| x.0 != k); style.colors.push((k, c)) } style.mouse = s.mouse.or(style.mouse); style.left = s.left.or(style.left); style.proportional = s.proportional.or(style.proportional); style.rows = s.rows.or(style.rows); style.lower = s.lower.or(style.lower); style.sliders = s.sliders.or(style.sliders); style.heading = s.heading.or(style.heading); style.edge = s.edge.or(style.edge); style.layout = s.layout.or(style.layout); style.screens.extend(s.screens); style.subtitle = s.subtitle.or(style.subtitle); } }
     }
     // the letters' widths come from the pictures of the font that counts now
     crate::text::proportional(if style.proportional == Some(true) { r.fonts([0, 1].map(|i| find(&format!("textures/{}.png", PICTURES[i])).and_then(|f| png(f.1).ok()))) } else { None });
+    let metrics = if style.proportional == Some(true) { find("font.json").and_then(|f| font_metrics(f.1).ok()) } else { None };
+    r.font_sampling(metrics.is_some());
+    crate::text::font_metrics(metrics);
+    let native=if style.proportional==Some(true) {
+        all.iter().rev().find_map(|p| {
+            let path=super::pack::native_font(p.files.get("font-native.json")?).ok()?;
+            let bytes=p.files.get(&path)?;
+            Some((format!("{} {} {path}",p.host.info.id,p.sha),bytes.as_slice()))
+        })
+    } else {None};
+    crate::native_font::install(native.as_ref().map_or("",|f| &f.0),native.as_ref().map(|f| f.1));
     let own = words.is_empty() && table.is_empty() && style == Style::default();
     if own && l.own { return }
     l.own = own;
@@ -156,6 +177,28 @@ pub fn undo(file: &std::path::Path, cfg: &mut Cfg) {
         else if !never(k) && cfg.s(k) == cfg::read(new) { cfg.set(k, &cfg::read(old)) }
     }
     let _ = std::fs::remove_file(file);
+}
+/// A selected preset is current only while its numeric settings still match.
+pub fn matches(p: &Plugin, name: &str, cfg: &Cfg) -> bool {
+    p.files.get(&format!("presets/{name}/settings.cfg")).and_then(|b| preset(b,p.host.info.may("config")).ok()).is_none_or(|(set,keys)| {
+        set.iter().all(|(k,v)| number(v).zip(number(cfg.s(k))).is_some_and(|(a,b)| (a-b).abs()<0.00001) || cfg.s(k)==v)
+            && keys.iter().all(|b| cfg.binds.contains(b))
+    })
+}
+/// Change one group without reapplying other groups over the player's edits.
+pub fn choose_group(p: &Plugin, old: &str, new: &str, group: &str, file: &std::path::Path, cfg: &mut Cfg) {
+    let changed: BTreeSet<String> = old.split('|').chain(new.split('|')).filter(|n| super::group(n).0==group)
+        .filter_map(|n| p.files.get(&format!("presets/{n}/settings.cfg")))
+        .filter_map(|b| preset(b,p.host.info.may("config")).ok())
+        .flat_map(|(s,k)| s.into_iter().map(|(k,_)| k).chain((!k.is_empty()).then(|| "KEYBOARD".to_string()))).collect();
+    let log=std::fs::read_to_string(file).unwrap_or_default();
+    let (affected,unaffected): (Vec<_>,Vec<_>)=log.lines().partition(|l| l.split('\t').next().is_some_and(|k| changed.contains(k)));
+    let _=std::fs::write(file,affected.join("\n"));
+    let selected=new.split('|').filter(|n| super::group(n).0==group).collect::<Vec<_>>().join("|");
+    choose(p,&selected,file,cfg);
+    let next=std::fs::read_to_string(file).unwrap_or_default();
+    let log=unaffected.into_iter().chain(next.lines()).collect::<Vec<_>>().join("\n");
+    if log.is_empty() { let _=std::fs::remove_file(file); } else { let _=std::fs::write(file,log+"\n"); }
 }
 pub fn choose(p: &Plugin, name: &str, file: &std::path::Path, cfg: &mut Cfg) {
     undo(file, cfg);
@@ -181,6 +224,21 @@ mod tests {
         assert_eq!(menus(own.as_bytes()).unwrap(), own);
         for l in ["> play x", "= main", "= a b\n!", "= a b\n! connect:1 a b", "= a b\nt NOBODY a b", "= a b\ni SPARKS 2 1 1 a b", "= a b\ni SPARKS 0 nan 1 a b", "= a b\ni SPARKS 0 9 0 a b", "= a b\ns SPARKS a b", "= a b\ns SPARKS a b c", "= a b\nt  SPARKS a b", "= a b\nw SPARKS a b", "= plugins b", "= a b c", "= a b\n! plug:X a b", "= a b\nt SPARKS a game", "game", "= game"] { assert!(menus(l.as_bytes()).is_err(), "{l}") }
         assert!(menus(b"= main t\n! plug:my-ui:page a b\n! plugins a b net\n").is_ok());
+    }
+    #[test] fn preset_groups_preserve_manual_edits_and_restore_independently() {
+        let mut p=Plugin::default();
+        p.files=std::rc::Rc::new([
+            ("presets/camera.high/settings.cfg".into(),b"START_FOV_1 50\nCAMERA_CUSTOM_RISE 34\n".to_vec()),
+            ("presets/wall.neon/settings.cfg".into(),b"TEXTURE_MODE_1 -1\n".to_vec())].into());
+        let file=std::env::temp_dir().join(format!("rcl-group-undo-{}",std::process::id()));
+        let mut cfg=Cfg::new(); let original=cfg.s("TEXTURE_MODE_1").to_string();
+        choose_group(&p,"","camera.high","camera",&file,&mut cfg);
+        assert!(matches(&p,"camera.high",&cfg));
+        cfg.set("START_FOV_1","105"); assert!(!matches(&p,"camera.high",&cfg));
+        choose_group(&p,"camera.high","camera.high|wall.neon","wall",&file,&mut cfg);
+        assert_eq!(cfg.f("START_FOV_1"),105.0); assert_eq!(cfg.i("TEXTURE_MODE_1"),-1);
+        undo(&file,&mut cfg);
+        assert_eq!(cfg.f("START_FOV_1"),105.0); assert_eq!(cfg.s("TEXTURE_MODE_1"),original);
     }
     #[test] fn a_preset_comes_and_goes() {
         for l in ["PLAYER_1 1", "PASSWORD_STORAGE 1", "MASTER_SERVER 1", "BOOKMARK_0_PORT 1", "PORT_MIN 2000", "RCL_PLUGINS_ON 1", "INSTANT_CHAT_STRING_1_1 /login x", "INSTANT_CHAT_STRING_1_99 x", "WINDOW_SIZE 1 x 1", "MAX_FPS fast", "NOBODY 1"] { assert!(preset(l.as_bytes(), true).is_err(), "{l}") }

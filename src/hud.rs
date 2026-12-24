@@ -4,7 +4,7 @@ use std::f64::consts::PI;
 
 /// One line of the score table.
 #[derive(Clone, Default)]
-pub struct Row { pub name: String, pub color: [f32; 3], pub alive: bool, pub score: i32, pub ping: f64, pub team: u16, pub chat: bool, pub active: bool, pub me: bool }
+pub struct Row { pub id: u16, pub name: String, pub color: [f32; 3], pub alive: bool, pub score: i32, pub ping: f64, pub team: u16, pub chat: bool, pub active: bool, pub me: bool }
 #[derive(Clone, Default)]
 pub struct TeamRow { pub id: u16, pub name: String, pub color: [f32; 3], pub score: i32 }
 
@@ -115,6 +115,16 @@ impl Renderer {
         if y >= size * 0.24 { self.label(lx - x * 1.45 * size, ly + y * 1.35 * size, size, &format!("0xccffff{v:.1}"), 0.12) }
         self.label(lx - 0.15 * size * (title.len() as f64 - 0.5) / 2.0, ly, size, &format!("0xff3333{title}"), 0.12);
     }
+    pub fn resource_gauge(&mut self, value: f64, maximum: f64, at: (f64, f64, f64), brake: bool, exact: bool) {
+        self.gauge(value, maximum, at, if brake { " Brakes" } else { " Rubber Used" }, [0.5,0.5,1.0,1.0]);
+        if exact {
+            let remaining = if brake { value } else { maximum-value };
+            let (w,h) = self.port();
+            let x = (at.0+at.2) as f32*w; let y = ((at.1+at.2+0.055) as f32+1.0)*h-1.0;
+            let s = format!("{} / {} left", number(remaining.clamp(0.0,maximum)), number(maximum));
+            self.text(x,y,0.0175*self.size.1 as f32/self.size.0 as f32,0.035,&s,1,WHITE,None,Codes::Use);
+        }
+    }
     pub fn hud(&mut self, h: &mut Hud) {
         let (k, cfg) = (h.look, h.look.cfg);
         let at = |n: &str| (cfg.f(&format!("{n}_LOCX")), cfg.f(&format!("{n}_LOCY")), cfg.f(&format!("{n}_SIZE")));
@@ -193,6 +203,7 @@ impl Renderer {
     }
     /// The table of teams and players.
     pub fn scores(&mut self, rows: &[Row], teams: &[TeamRow]) {
+        if crate::native_font::enabled() { return self.native_scores(rows,teams) }
         let m = aspect_w(self.size);
         // one letter to the left, because the original counts a line's ending as a letter
         let w = 10.0 / (self.size.0 as f32).min(400.0) * m;
@@ -208,6 +219,62 @@ impl Renderer {
         o += &player_table(rows, teams, max);
         self.write(&mut f, &o, Codes::Use);
     }
+    /// Keep the native table's columns, but use real glyph advances within each cell.
+    fn native_scores(&mut self, rows: &[Row], teams: &[TeamRow]) {
+        let m=aspect_w(self.size);
+        let w=10.0/(self.size.0 as f32).min(400.0)*m;
+        let left=-0.7*m-w;
+        let h=18.0/(self.size.1 as f32).min(300.0);
+        let mut y=0.6-h*0.5;
+        let white=[1.0;3];
+        let draw=|r:&mut Self,start:usize,end:usize,y:f32,s:&str,c:[f32;3],right:bool| {
+            let x=left+start as f32*w;
+            let room=((end-start) as f32*w-0.012).min(0.92-x);
+            r.score_text(s,[x,y,room,h],c,right);
+        };
+        let team_game=teams.iter().any(|t| {let mut members=rows.iter().filter(|r|r.team==t.id); match (members.next(),members.next()) {(_,Some(_))=>true,(Some(r),None)=>r.score!=t.score,_=>false}});
+        let mut max=20;
+        if team_game {
+            for (a,b,key) in [(2,19,"team_scoretable_name"),(19,26,"player_scoretable_alive"),(26,33,"team_scoretable_score")] {draw(self,a,b,y,&t(key),white,false);}
+            y-=h;
+            let mut sorted:Vec<_>=teams.iter().collect(); sorted.sort_by(|a,b|b.score.cmp(&a.score));
+            for team in sorted.iter().take(6) {
+                let (all,up)=(rows.iter().filter(|r|r.team==team.id).count(),rows.iter().filter(|r|r.team==team.id && r.alive).count());
+                draw(self,2,19,y,&team.name,team.color,false);
+                let alive=if up==0 {[1.0,0.0,0.0]} else if up==all {[0.0,1.0,0.0]} else {let g=up as f32/all as f32+0.7;[(all as f32/up as f32-g).clamp(0.0,1.0),g.min(1.0),0.0]};
+                draw(self,19,26,y,&format!("{up}/{all}"),alive,false);
+                draw(self,26,33,y,&team.score.to_string(),white,true); y-=h;
+            }
+            if teams.len()>6 {draw(self,2,19,y,"...",white,false);y-=h;}
+            y-=h; max-=teams.len().min(6)+2;
+        }
+        if rows.is_empty() {draw(self,2,56,y,&t("player_scoretable_nobody"),white,false);return}
+        for (a,b,key) in [(2,19,"player_scoretable_name"),(19,26,"player_scoretable_alive"),(26,33,"player_scoretable_score"),(33,39,"player_scoretable_ping"),(39,56,"player_scoretable_team")] {draw(self,a,b,y,&t(key),white,false);}
+        y-=h;
+        let n=if rows.len()==max+1 {rows.len()} else {rows.len().min(max)};
+        for r in rows.iter().take(n) {
+            if r.chat {draw(self,0,2,y,"*",white,false);}
+            draw(self,2,19,y,&r.name,r.color,false);
+            draw(self,19,26,y,&t(if r.alive {"player_scoretable_alive_yes"} else {"player_scoretable_alive_no"}),if r.alive {[0.0,1.0,0.0]} else {[1.0,0.0,0.0]},false);
+            draw(self,26,33,y,&r.score.to_string(),white,true);
+            if r.active {
+                draw(self,33,39,y,&((r.ping*1000.0) as i32).to_string(),white,true);
+                if let Some(team)=teams.iter().find(|t|t.id==r.team) {draw(self,39,56,y,&team.name,team.color,false);}
+            } else {draw(self,33,56,y,&t("player_scoretable_inactive"),white,false);}
+            y-=h;
+        }
+        if n<rows.len() {draw(self,2,56,y,"...",white,false);}
+    }
+    fn score_text(&mut self,s:&str,[x,y,room,h]:[f32;4],c:[f32;3],right:bool) {
+        let s=score_label(s,h,room,self.size);
+        self.text(if right {x+room} else {x},y,h*0.5*self.size.1 as f32/self.size.0 as f32,h,&s,if right {1} else {-1},[c[0],c[1],c[2],1.0],None,Codes::Ignore);
+    }
+}
+fn score_label(s:&str,h:f32,room:f32,size:(i32,i32))->String {
+    let mut s=plain(s);
+    if display_width(&s,h,size)<=room {return s}
+    while !s.is_empty() && display_width(&(s.clone()+"..."),h,size)>room {s.pop();}
+    s+"..."
 }
 fn number(x: f64) -> String { let s = format!("{x:.4}"); s.trim_end_matches('0').trim_end_matches('.').to_string() }
 /// Fills or cuts a line so that the next text starts in column `n`.
@@ -269,6 +336,16 @@ fn team_table(rows: &[Row], teams: &[TeamRow]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn proportional_score_names_fit_their_columns_without_spreading_letters() {
+        crate::native_font::install("score-column-test",Some(include_bytes!("../plugins/modern-ui/fonts/manrope.ttf")));
+        assert!(crate::native_font::enabled());
+        let (h,room,size)=(0.06,0.25,(1280,720));
+        assert_eq!(score_label("0xff0000Player 1",h,room,size),"Player 1");
+        let clipped=score_label(&"W".repeat(80),h,room,size);
+        assert!(clipped.ends_with("...") && display_width(&clipped,h,size)<=room);
+        assert!(display_width("iii",h,size)<display_width("WWW",h,size));
+        crate::native_font::install("",None);
+    }
     #[test] fn score_columns_stay_aligned() {
         let r = |n: &str, s, ping| Row { name: n.into(), color: [1.0, 0.0, 0.0], alive: true, score: s, ping, team: 1, active: true, ..Default::default() };
         let t = [TeamRow { id: 1, name: "Team one".into(), color: [0.0, 1.0, 0.0], score: 7 }];
