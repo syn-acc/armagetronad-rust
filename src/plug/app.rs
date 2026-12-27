@@ -166,7 +166,7 @@ impl App {
                 if p.running && i.may("menu") { m.add(Kind::Do(format!("plug:page {id} ")), t("plugins_page"), t("plugins_page_help")) }
                 for (a, n) in &i.actions { m.add(Kind::Key(format!("PLUGIN:{id}:{a}")), cut(n), t("plugins_key_help")) }
             }
-            if !p.folder { m.add(Kind::Do(format!("plug:remove {id}")), t("plugins_remove"), t("plugins_remove_help")) }
+            if !p.folder { m.add(Kind::Do(format!("plug:drop {id}")), t("plugins_remove"), t("plugins_remove_help")) }
             m.add(Kind::Note, String::new(), String::new());
             if !p.why.is_empty() { note(&mut m, &plain(&format!("{}: {}", t("plugins_wrong"), p.why), 300)) }
             if !i.version.is_empty() {
@@ -175,6 +175,16 @@ impl App {
                 for (k, words) in MAY { if i.may(k) { note(&mut m, &if k == "web" { format!("It may talk to {}.", i.hosts.join(", ")) } else { format!("It may {words}.") }) } }
                 if !i.needs.is_empty() { note(&mut m, &format!("It needs {}.", i.needs.iter().map(|n| n.0.clone()).collect::<Vec<_>>().join(", "))) }
             }
+        } else if let Some(id) = id.strip_prefix("plugdrop:") {
+            // the way back comes first, so that pressing enter twice keeps the plugin
+            m.title = format!("{} {}?", t("plugins_remove"), cut(&self.plug.all[self.plug.find(id)?].host.info.name));
+            m.add(Kind::Exit, t("plugins_keep"), String::new());
+            m.add(Kind::Do(format!("plug:remove {id}")), t("plugins_remove"), t("plugins_remove_help"));
+            m.add(Kind::Note, String::new(), String::new());
+            note(&mut m, &t("plugins_remove_help"));
+            if !self.plug.list.all.iter().any(|e| e.id == id) { note(&mut m, &t("plugins_remove_gone")) }
+            m.sel = first(&m);
+            return Some(m);
         } else if let Some(id) = id.strip_prefix("pluglook:") {
             let p = &self.plug.all[self.plug.find(id)?];
             m.title = cut(&p.host.info.name);
@@ -209,11 +219,12 @@ impl App {
         match w[0] {
             "list" => self.plug_open("plugins"),
             "show" => self.plug_open(&format!("plugshow:{id}")),
+            "drop" => self.plug_open(&format!("plugdrop:{id}")),
             "looks" => self.plug_open(&format!("pluglook:{id}")),
             "find" => { self.plug.note.clear(); self.plug.refresh(false); self.plug_open("plugfind") }
             "again" => { let c = std::mem::replace(&mut self.cfg, Cfg::new()); self.plug.scan(&c); self.cfg = c; self.plug.note.clear() }
             "get" => match self.plug.find(id).map(|i| version(&self.plug.all[i].host.info.version)) { Some(v) if self.plug.list.all.iter().any(|e| e.id == id && version(&e.version) <= v) => self.plug_open(&format!("plugshow:{id}")), _ => self.plug.install(id) },
-            "remove" => { self.plug.remove(id, &mut self.cfg); let gone = format!("plugshow:{id}"); self.ui.stack.retain(|m| m.id != gone); if self.ui.stack.is_empty() { self.plug_open("plugins") } }
+            "remove" => { self.plug.remove(id, &mut self.cfg); let gone = [format!("plugshow:{id}"), format!("plugdrop:{id}")]; self.ui.stack.retain(|m| !gone.contains(&m.id)); if self.ui.stack.is_empty() { self.plug_open("plugins") } }
             "page" => self.plug_open(&format!("plugin:{id}:{}", w.get(2).copied().unwrap_or(""))),
             "press" => if let Some(f) = w.get(2).and_then(|f| f.parse().ok()) { self.plug.press(id, f) },
             _ => {}

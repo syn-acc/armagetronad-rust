@@ -632,6 +632,7 @@ plugins_busy	Asking for the list
 plugins_find	Find More
 plugins_find_help	Shows the shared list of plugins.
 plugins_have	installed
+plugins_keep	Keep It
 plugins_key_help	Press enter and then a key for this.
 plugins_newer	newer version
 plugins_no_preset	None
@@ -644,6 +645,7 @@ plugins_preset	Preset:
 plugins_preset_help	Changes the settings and keys that come with the preset. None puts yours back.
 plugins_remove	Remove
 plugins_remove_help	Deletes the plugin and its settings.
+plugins_remove_gone	It is not under Find More, so only a new download of the game brings it back.
 plugins_reviewed	reviewed
 plugins_unreviewed	not reviewed
 plugins_use	Use This Plugin:
