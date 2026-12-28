@@ -35,10 +35,15 @@ impl Drop for Handle { fn drop(&mut self) { if !self.0.is_null() { unsafe { WinH
 /// `host` may be "localhost:port", which goes there without encryption, if RCL_PLUGINS_DEV is set: for makers and tests.
 /// `post` is JSON text. The answer's status and body; None when there was none in time, or more than `most` bytes.
 pub fn request(host: &str, path: &str, post: Option<&str>, token: &str, most: usize, secs: u64) -> Option<(u32, Vec<u8>)> {
+    request_kind(host, path, post, token, most, secs, if post.is_some() { 1 } else { 0 })
+}
+/// 0 GET, 1 JSON POST, 2 form POST, 3 DELETE. The caller validates the host.
+pub fn request_kind(host: &str, path: &str, post: Option<&str>, token: &str, most: usize, secs: u64, kind: u8) -> Option<(u32, Vec<u8>)> {
+    if kind > 3 { return None }
     let end = Instant::now() + Duration::from_secs(secs);
     let (name, port, safe) = match host.strip_prefix("localhost:") { Some(p) => { std::env::var_os("RCL_PLUGINS_DEV")?; ("127.0.0.1", p.parse().ok()?, false) } None => (host, 443, true) };
     let mut head = String::from("Accept: application/json\r\n");
-    if post.is_some() { head += "Content-Type: application/json\r\n" }
+    if post.is_some() { head += if kind == 2 { "Content-Type: application/x-www-form-urlencoded\r\n" } else { "Content-Type: application/json\r\n" } }
     if !token.is_empty() { head += &format!("Authorization: Bearer {token}\r\n") }
     unsafe {
         let s = Handle(WinHttpOpen(wide("RCL").as_ptr(), if safe { 4 } else { 1 }, null(), null(), 0));
@@ -46,7 +51,7 @@ pub fn request(host: &str, path: &str, post: Option<&str>, token: &str, most: us
         WinHttpSetTimeouts(s.0, 5000, 5000, 5000, 1000 * secs.min(15) as i32);
         let c = Handle(WinHttpConnect(s.0, wide(name).as_ptr(), port, 0));
         if c.0.is_null() { return None }
-        let r = Handle(WinHttpOpenRequest(c.0, wide(if post.is_some() { "POST" } else { "GET" }).as_ptr(), wide(path).as_ptr(), null(), null(), null(), if safe { 0x800000 } else { 0 }));
+        let r = Handle(WinHttpOpenRequest(c.0, wide(if kind == 3 { "DELETE" } else if post.is_some() { "POST" } else { "GET" }).as_ptr(), wide(path).as_ptr(), null(), null(), null(), if safe { 0x800000 } else { 0 }));
         // cookies, redirects and sign-ins off
         if r.0.is_null() || WinHttpSetOption(r.0, 63, &7, 4) == 0 { return None }
         let (h, b) = (wide(&head), post.unwrap_or("").as_bytes());
@@ -114,7 +119,7 @@ impl List {
         for e in j.get("plugins").list().iter().take(2000) {
             let s = |k: &str, n: usize| plain(e.get(k).str(), n);
             let x = Entry { id: s("id", 40), name: s("name", 40), version: s("version", 30), author: s("author", 80), summary: s("summary", 160), sha: s("sha256", 64), size: e.get("size").num() as usize, reviewed: *e.get("ranked") == Json::Bool(true) };
-            if *e.get("api") == Json::Num(API) && id_ok(&x.id) && version(&x.version).is_some() && unhex(&x.sha).is_some_and(|h| h.len() == 32) && (1..=8_000_000).contains(&x.size) && !o.all.iter().any(|y| y.id == x.id) { o.all.push(x) }
+            if matches!(e.get("api"), Json::Num(n) if *n == API || *n == 5.0 || *n == 4.0 || *n == 3.0 || *n == 2.0) && id_ok(&x.id) && version(&x.version).is_some() && unhex(&x.sha).is_some_and(|h| h.len() == 32) && (1..=8_000_000).contains(&x.size) && !o.all.iter().any(|y| y.id == x.id) { o.all.push(x) }
         }
         o.all.sort_by_key(|e| e.name.to_lowercase());
         Some(o)

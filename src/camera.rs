@@ -31,6 +31,7 @@ fn crossing(o: V2, d: V2, a: V2, b: V2) -> Option<f64> {
 }
 
 pub struct Cam {
+    configured: (usize, f64), glance_blend: f64, glance_smooth: f64,
     pub mode: usize, pub pos: V2, pub dir: V2, pub z: f64, pub rise: f64, pub fov: f64, top: V2,
     /// Glances asked for, the newest first: which key (left, right, back, forward) and where it looks.
     asks: Vec<(usize, V2)>, back_home: bool, pub held: [bool; 4], was: [bool; 4],
@@ -42,6 +43,7 @@ pub struct View { pub m: [f32; 16], pub eye: V2, pub z: f64, pub dir: V2 }
 impl Cam {
     pub fn new(cfg: &Cfg, set: &Settings, c: Center) -> Cam {
         let mut q = Cam {
+            glance_blend: 0.0, glance_smooth: 0.0, configured: (cfg.i("START_CAM_1").clamp(0, 6) as usize, cfg.f("START_FOV_1").clamp(30.0, 160.0)),
             mode: cfg.i("START_CAM_1").clamp(0, 6) as usize, pos: c.pos, dir: c.dir, z: 10.0, rise: 0.0, fov: cfg.f("START_FOV_1").clamp(30.0, 160.0), top: v2(0.0, 0.0),
             asks: vec![], back_home: false, held: [false; 4], was: [false; 4],
             c, speed_s: c.speed, dir_s: c.dir, pos_l: c.pos, dir_l: c.dir, turning: 0.0, turn_s: 0.0, control: 0.0, skew: 0.0, incam: 1.0, front: 0.0, cache: 1.0, near: 0.1,
@@ -53,6 +55,17 @@ impl Cam {
         let d = c.pos - q.pos; let l = d.len().max(0.001);
         q.dir = d * (1.0 / l); q.rise = (c.z - q.z) / l;
         q
+    }
+    /// Apply changed preferences without undoing manual zoom or camera cycling each frame.
+    pub fn preferences(&mut self, cfg: &Cfg, set: &Settings, force: bool) {
+        let next = (cfg.i("START_CAM_1").clamp(0, 6) as usize, cfg.f("START_FOV_1").clamp(30.0, 160.0));
+        if force || next.0 != self.configured.0 {
+            self.mode = next.0;
+            if Self::forbidden(set, self.mode) { self.switch(cfg, set) }
+            self.control = 0.0;
+        }
+        if force || next.1 != self.configured.1 { self.fov = next.1; }
+        self.configured = next;
     }
     fn forbidden(s: &Settings, m: usize) -> bool { [s.no_in, s.no_custom, s.no_free, s.no_follow, s.no_smart, s.no_server, s.no_in][m] }
     /// The next camera the player and the server both allow.
@@ -146,8 +159,19 @@ impl Cam {
         }
         let speed = self.speed_s;
         let four = |a: f64, b: f64, c: f64, d: f64, e: f64| (a + speed * c, b + speed * d, e);
-        let (cback, crise, cpitch) = if self.mode == SERVER { four(set.sc_back, set.sc_rise, set.sc_back_s, set.sc_rise_s, set.sc_pitch) }
+        let (mut cback, mut crise, mut cpitch) = if self.mode == SERVER { four(set.sc_back, set.sc_rise, set.sc_back_s, set.sc_rise_s, set.sc_pitch) }
             else { four(f("CAMERA_CUSTOM_BACK"), f("CAMERA_CUSTOM_RISE"), f("CAMERA_CUSTOM_BACK_FROMSPEED"), f("CAMERA_CUSTOM_RISE_FROMSPEED"), f("CAMERA_CUSTOM_PITCH")) };
+        if cfg.b("CAMERA_GLANCE_PRESETS") {
+            self.glance_blend /= 1.0 + 20.0 * ts;
+            self.glance_blend = self.glance_blend.max(self.glance_smooth.abs());
+            if self.held[2] { self.glance_blend = 1.0; }
+            let blend = if set.no_glance { 0.0 } else { self.glance_blend };
+            let (back, rise, pitch) = if set.glance_over || self.mode == SERVER && set.glance_over_sc {
+                four(set.sg_back,set.sg_rise,set.sg_back_s,set.sg_rise_s,set.sg_pitch)
+            } else { four(f("CAMERA_GLANCE_BACK"),f("CAMERA_GLANCE_RISE"),f("CAMERA_GLANCE_BACK_FROMSPEED"),f("CAMERA_GLANCE_RISE_FROMSPEED"),f("CAMERA_GLANCE_PITCH")) };
+            cback += (back-cback)*blend; crise += (rise-crise)*blend; cpitch += (pitch-cpitch)*blend;
+            self.glance_smooth = (self.glance_smooth + (self.held[0] as i32-self.held[1] as i32) as f64*20.0*ts)/(1.0+20.0*ts);
+        }
         let (mut turn, mut turn180) = (f("CAMERA_CUSTOM_TURN_SPEED"), f("CAMERA_CUSTOM_TURN_SPEED_180"));
         if self.mode == SERVER && set.sc_turn >= 0.0 { turn = set.sc_turn; turn180 = set.sc_turn180 }
 
@@ -385,6 +409,21 @@ mod tests {
         assert!((c.dir - v2(0.0, -1.0)).len() < 1e-6 && (c.pos - v2(50.0, 71.0)).len() < 0.05);
         c.held[2] = false; run(&mut c, 60);
         assert!((c.dir - v2(0.0, 1.0)).len() < 0.02 && c.asks.is_empty());
+    }
+    #[test] fn live_preferences_apply_without_canceling_manual_camera_controls() {
+        let mut cfg=original(); let mut set=Settings::default();
+        let mut c=Cam::new(&cfg,&set,center());
+        c.fov=110.0; c.mode=FOLLOW;
+        c.preferences(&cfg,&set,false);
+        assert_eq!((c.fov,c.mode),(110.0,FOLLOW));
+        cfg.set("START_FOV_1","50"); c.preferences(&cfg,&set,false);
+        assert_eq!((c.fov,c.mode),(50.0,FOLLOW));
+        c.preferences(&cfg,&set,true); assert_eq!(c.mode,CUSTOM);
+        set.no_custom=true; c.preferences(&cfg,&set,true); assert_ne!(c.mode,CUSTOM);
+        cfg.set(".CAMERA_SMOOTHING_MS","250");
+        assert_eq!(cfg.f("CAMERA_CUSTOM_TURN_SPEED"),4.0);
+        cfg.set("CAMERA_CUSTOM_TURN_SPEED","5");
+        assert_eq!(cfg.f(".CAMERA_SMOOTHING_MS"),200.0);
     }
     #[test] fn every_camera_stays_finite() {
         let mut cfg = Cfg::new();

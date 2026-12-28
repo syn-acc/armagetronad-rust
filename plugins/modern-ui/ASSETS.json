@@ -1,0 +1,98 @@
+{
+  "repository": "https://github.com/37715/retrocycles",
+  "revision": "7eb28e1d69f1f85f46f11c02a709e96c961b15bc",
+  "files": {
+    "sound/engine.wav": {
+      "source": "native/classic-ui/audio/cyclrun.wav",
+      "sha256": "d08cf0c91e29cf05f70312d0de93b070b2ef0b2245e019476473339ebc297a87"
+    },
+    "sound/turn.wav": {
+      "source": "native/classic-ui/audio/turn.wav",
+      "sha256": "ba87bf52441aac29448e63dcccece13fee39950ff82587131622f3c5dac561bd"
+    },
+    "sound/spark.wav": {
+      "source": "native/classic-ui/audio/scrape.wav",
+      "sha256": "8a84c64545c80bac41a0e21912d297c7a65c8c7a0e10a5e1360a7abaf58d805e"
+    },
+    "sound/menu_move.wav": {
+      "source": "native/classic-ui/audio/focus.wav",
+      "sha256": "c219cd86f7a708194f8637de1a094224731086ce33f48b3bd171c27e773fbdc1"
+    },
+    "sound/menu_choose.wav": {
+      "source": "native/classic-ui/audio/activate.wav",
+      "sha256": "456fe6a02addb10b917d018e6e346326e948775e3b0d6fc85864d5327ee0ec8b"
+    },
+    "fonts/manrope.ttf": {
+      "source": "native/light/assets/fonts/Manrope-Text.ttf",
+      "sha256": "a01010ac47476e20487a66d46c6e2d4e24c4abcbef88c0e4482066d6e51a025f"
+    },
+    "data/replay.json": {
+      "source": "native/classic-ui/replay/leaderboard-replay-v1.json",
+      "sha256": "6aec8a2384f6e3f36046b5b05e7632500376b7d0e3517c69948ee5d07fcd6c0c"
+    },
+    "data/replay-origin.json": {
+      "source": "native/classic-ui/replay/provenance.json",
+      "sha256": "99c65cad178d7e0c7a6a121fe08a096dc98d98af8f96f140b5b86a196cb1ebbf"
+    },
+    "data/preset-origins.json": {
+      "source": "native/classic-ui/presets/sources.json",
+      "sha256": "b57f2febeed3a1af9f77ee00a6b1d71cb09ccefaa57a1d57613023dca8d7c8e7"
+    },
+    "presets/wall.legacy/textures/dir_wall.png": {
+      "source": "native/classic-ui/presets/wall-textures/original/dir_wall.png",
+      "sha256": "99166c0f5a29c0098303a4b7096edbbb339662e80d2892660c1bd4497bc0dfe9"
+    },
+    "presets/wall.glass/textures/dir_wall.png": {
+      "source": "native/classic-ui/presets/wall-textures/ellis/dir_wall.png",
+      "sha256": "b7f78c73b95c5c3f0e38b1bcd6838f8360a81baa0fc435ec6904e2a7161154d2"
+    },
+    "presets/wall.smooth/textures/dir_wall.png": {
+      "source": "native/classic-ui/presets/wall-textures/koala/dir_wall.png",
+      "sha256": "c64426d88f2709dff07ac40c6d728961f5bf7f51466c7cc084ed7c274a611d5c"
+    },
+    "images/camera-legacy.png": {
+      "source": "native/classic-ui/presets/camera-previews/legacy.png",
+      "sha256": "cb9a2b1d7fa3614467769deee29c1fbf4667e5bbdb7e191206ae3eaae97b8c25"
+    },
+    "images/camera-balanced.png": {
+      "source": "native/classic-ui/presets/camera-previews/balanced.png",
+      "sha256": "4a72fbce4cc29fb04da69bcd1ced7b465596a84d108edd82348735a6d0b40e8f"
+    },
+    "images/camera-elevated.png": {
+      "source": "native/classic-ui/presets/camera-previews/elevated.png",
+      "sha256": "677f7fedc2a75f4e3c06d7deffd6b9c5cdfd32ec5141926ac2fb1981b5caa176"
+    },
+    "images/camera-fixed.png": {
+      "source": "native/classic-ui/presets/camera-previews/fixed.png",
+      "sha256": "895206955726fd57bc5bfd5cb30d5ab189d6fa205d3683cd61e36f6eb07e29c1"
+    },
+    "images/camera-adaptive.png": {
+      "source": "native/classic-ui/presets/camera-previews/adaptive.png",
+      "sha256": "5bcf643abe45f3791148c8757b5a3ba14f099806ae46c143cf227a6db75b8c66"
+    },
+    "images/wall-legacy.png": {
+      "source": "native/classic-ui/presets/wall-previews/legacy.png",
+      "sha256": "430b1dfe4a28842b53d779c419bbc82711558eeab9adbc53b25f1cccbe0594c6"
+    },
+    "images/wall-glass.png": {
+      "source": "native/classic-ui/presets/wall-previews/glass.png",
+      "sha256": "74480b20f18b844fde4f1443318ed7eb7b354a35fbde933de50c2a93bab363da"
+    },
+    "images/wall-smooth.png": {
+      "source": "native/classic-ui/presets/wall-previews/smooth.png",
+      "sha256": "87b18c4875f45e7e7e1b01edc3874526c51a31a665371d42b5068b8ac5e44df1"
+    },
+    "images/wall-neon.png": {
+      "source": "native/classic-ui/presets/wall-previews/neon.png",
+      "sha256": "e2941ac893b98cf8edeffaf215cc6ff203152e7c6fe0b1bca2a4ae5083a76381"
+    },
+    "sound/hitmarker.wav": {
+      "source": "native/classic-ui/audio/hitmarker.wav",
+      "sha256": "8e447e3fdeadcf6f69f665c8918f166bc9edf1ec26d117a7526ea6c522d90dc0"
+    },
+    "sound/explosion.wav": {
+      "source": "native/classic-ui/audio/crash.wav",
+      "sha256": "75908d62666306bd39f76291825bd9fb7bfb9d277364d8162715cb4eba938001"
+    }
+  }
+}

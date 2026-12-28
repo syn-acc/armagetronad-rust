@@ -1,5 +1,12 @@
 # Armagetron Advanced v0.2.9-r
 
+This branch is the **RCL-525 API 6 aesthetics test host**, based on upstream
+`ba14b077`. It supplies the native text and preference support needed by
+[Retrocycles Aesthetics 0.4.2](https://github.com/jamie-legg/rcl-plugins).
+It is a companion preview, not an upstream client release.
+[Complete client/plugin integration handoff](https://github.com/jamie-legg/rcl-plugins/blob/ellis/aesthetics-plugin/docs/aesthetics-client-integration.md).
+Fresh profiles default to 360 FPS; saved caps are preserved.
+
 A client for the light-cycle game [Armagetron Advanced](https://www.armagetronad.org), for Windows: the 0.2.9 sty+ct+ap client rebuilt small in Rust (the r).
 It plays on the same servers as the original, and alone against computer players. It is one program file without an installer.
 A separate project, not made by the Armagetron Advanced team. It is young: expect bugs, and please report them.
@@ -28,7 +35,7 @@ that file once you store one. Passwords stored by another client are not taken o
 - `maps/`: `.aamap.xml` files in their usual folders. Maps from servers are kept here too.
 - `screenshots/`: made by the screenshot key.
 
-- `plugins/`: plugins, one file or folder each. [PLUGINS.md](PLUGINS.md) says how to make them; `samples/` has three. Two come with the game, both off: `modern-ui` and `rclva`, a preview. With none on, the game is as it was.
+- `plugins/`: plugins, one file or folder each. [PLUGINS.md](PLUGINS.md) says how to make them; `samples/` has three. Two come with the game, both off: [Retrocycles Aesthetics](plugins/modern-ui/README.md) (`modern-ui`, API 6) and `rclva`, a preview. With none on, the original appearance is used. The fresh FPS default and DPI handling are client changes described above.
 
 ## Not in it
 Left out on purpose: split screen with players 2 to 4, and hosting a game for others. Playing alone against computer players stays.

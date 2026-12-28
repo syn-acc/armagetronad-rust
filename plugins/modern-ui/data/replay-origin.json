@@ -1,0 +1,10 @@
+{
+  "source_filename": "leaderboard-replay-v1.json",
+  "requested_url": "https://hub.retrocyclesleague.com/assets/arena/leaderboard-replay-v1.json",
+  "canonical_url": "https://retrocyclesleague.com/assets/arena/leaderboard-replay-v1.json",
+  "source_id": "6a9cfd50a7be4321cb1ccb37",
+  "sha256": "6aec8a2384f6e3f36046b5b05e7632500376b7d0e3517c69948ee5d07fcd6c0c",
+  "captured_date": "2026-12-07",
+  "description": "Unmodified public replay dataset used by the Retrocycles League hub background. The source_id is the identifier supplied by this dataset, not a claim that these are raw server logs.",
+  "conversion": "All riders, point order, timestamps, coordinates, team indices, break flags, zone fields, wall settings and death times are retained. JSON null death becomes the native sentinel -1. No trajectory simplification, sorting or inferred movement is applied. Native numeric fields are double."
+}

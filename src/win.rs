@@ -21,6 +21,7 @@ pub type H = *mut c_void;
     pub fn GetForegroundWindow() -> H;
     pub fn ClientToScreen(h: H, p: *mut RECT) -> i32;
     pub fn GetKeyState(k: i32) -> i16;
+    pub fn SystemParametersInfoW(action: u32, param: u32, data: H, flags: u32) -> i32;
     pub fn GetClientRect(h: H, r: *mut RECT) -> i32;
     pub fn GetWindowRect(h: H, r: *mut RECT) -> i32;
     pub fn AdjustWindowRect(r: *mut RECT, s: u32, m: i32) -> i32;
@@ -77,6 +78,11 @@ extern "system" fn proc_(h: H, m: u32, w: usize, l: isize) -> isize {
     // Shift is followed through its own messages
     if w == 0x10 && matches!(m, 0x100 | 0x101) { SHIFT.with(|s| s.set(m == 0x100)) } else if m == 8 { SHIFT.with(|s| s.set(false)) }
     match m {
+        0x02e0 => {
+            let r = unsafe { &*(l as *const RECT) };
+            unsafe { SetWindowPos(h, std::ptr::null_mut(), r.l, r.t, r.r-r.l, r.b-r.t, 0x0014); }
+            return 0
+        }
         0x10 => { push(In::Close); return 0 }                                   // WM_CLOSE
         0x100 | 0x104 => { if l & (1 << 30) == 0 { push(In::Key(w as u32, code, true)) } if m == 0x100 || w == 0x79 || w == 13 { return 0 } }
         0x101 | 0x105 => push(In::Key(w as u32, code, false)),
@@ -105,7 +111,11 @@ const STYLE: u32 = 0x00CF0000; // WS_OVERLAPPEDWINDOW
 impl Window {
     pub fn open(title: &str, w: i32, h: i32, visible: bool) -> Result<Window, String> {
         unsafe {
-            SetProcessDPIAware();
+            // Per-monitor awareness prevents Windows stretching a sharp framebuffer
+            // when the window moves to a display with a different scale.
+            let user = GetModuleHandleW(wide("user32.dll").as_ptr());
+            let dpi = GetProcAddress(user, b"SetProcessDpiAwarenessContext\0".as_ptr());
+            if dpi.is_null() || std::mem::transmute::<H, unsafe extern "system" fn(isize) -> i32>(dpi)(-4) == 0 { SetProcessDPIAware(); }
             timeBeginPeriod(1);
             let inst = GetModuleHandleW(std::ptr::null());
             let (cn, n) = (wide("rclrust"), std::ptr::null_mut());
@@ -204,3 +214,9 @@ pub fn alt() -> bool { unsafe { GetKeyState(0x12) < 0 } }
 pub fn alert(s: &str) { unsafe { MessageBoxW(std::ptr::null_mut(), wide(s).as_ptr(), wide("RCL").as_ptr(), 0x10); } }
 
 pub fn clock() -> (u32, u32) { let mut t = [0u16; 8]; unsafe { GetLocalTime(&mut t) } (t[4] as u32, t[5] as u32) }
+
+/// Use the same Windows menu-animation preference as the competitive client.
+pub fn menu_motion() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| { let mut enabled = 1i32; unsafe { SystemParametersInfoW(0x1002, 0, (&mut enabled as *mut i32).cast(), 0); } enabled != 0 })
+}

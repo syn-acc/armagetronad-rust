@@ -110,12 +110,51 @@ impl Cfg {
         for p in self.logins.iter().filter(|p| p.save) { o += &p.line() }
         let _ = std::fs::write(Self::path(), o);
     }
-    pub fn s(&self, k: &str) -> &str { self.v.get(k).map_or("", |s| s) }
-    pub fn has(&self, k: &str) -> bool { self.v.contains_key(k) }
-    pub fn f(&self, k: &str) -> f64 { number(self.s(k)) }
+    pub fn s(&self, k: &str) -> &str {
+        match k {
+            ".FLOOR_STYLE" => if self.i("FLOOR_DETAIL") == 0 { "0" } else { "1" },
+            ".BIKE_FINISH" => if self.i("TEXTURE_MODE_2") < 0 { "0" } else { "1" },
+            _ => self.v.get(k).or_else(|| k.strip_prefix(".DISPLAY_").and_then(|k| self.v.get(k))).map_or("", |s| s),
+        }
+    }
+    pub fn has(&self, k: &str) -> bool { [".CAMERA_SMOOTHING_MS", ".FLOOR_STYLE", ".BIKE_FINISH"].contains(&k) || k.strip_prefix(".DISPLAY_").is_some_and(|k| ["FULLSCREEN","WINDOW_SIZE","ARMAGETRON_VSYNC","MAX_FPS"].contains(&k)) || self.v.contains_key(k) }
+    pub fn f(&self, k: &str) -> f64 { if k == ".CAMERA_SMOOTHING_MS" { 1000.0 / self.f("CAMERA_CUSTOM_TURN_SPEED").max(1.0) } else { number(self.s(k)) } }
     pub fn i(&self, k: &str) -> i32 { let s = self.s(k); s.parse().unwrap_or_else(|_| number(s) as i32) }
     pub fn b(&self, k: &str) -> bool { self.i(k) != 0 }
-    pub fn set(&mut self, k: &str, v: &str) { self.v.insert(k.into(), v.into()); }
+    pub fn set(&mut self, k: &str, v: &str) {
+        if k == ".CAMERA_SMOOTHING_MS" { self.set("CAMERA_CUSTOM_TURN_SPEED", &(1000.0 / number(v).clamp(10.0, 1000.0)).to_string()); return }
+        if k == ".FLOOR_STYLE" {
+            self.set("FLOOR_DETAIL", if number(v) == 0.0 { "0" } else { "2" });
+            if number(v) != 0.0 { let filter=self.appearance_filter("FLOOR", "TEXTURE_MODE_0"); self.set("TEXTURE_MODE_0", &filter.to_string()); }
+            return
+        }
+        if k == ".BIKE_FINISH" {
+            let filter = if number(v) == 0.0 { -1 } else { self.appearance_filter("BIKE", "TEXTURE_MODE_2") };
+            self.set("TEXTURE_MODE_2", &filter.to_string());
+            return
+        }
+        self.v.insert(k.into(), v.into());
+    }
+    /// Source graphics menu: keep the filters from entry, without rewriting the
+    /// imported detail/filter values until the player actually changes a choice.
+    pub fn begin_appearance(&mut self) {
+        for (name, key) in [("FLOOR", "TEXTURE_MODE_0"), ("BIKE", "TEXTURE_MODE_2")] {
+            let filter=self.i(key); self.set(&format!(".APPEARANCE_{name}_FILTER"), &if filter > 0 { filter } else { 9987 }.to_string());
+        }
+    }
+    fn appearance_filter(&self, name: &str, key: &str) -> i32 {
+        let saved=self.i(&format!(".APPEARANCE_{name}_FILTER"));
+        if saved > 0 { saved } else { let current=self.i(key); if current > 0 { current } else { 9987 } }
+    }
+    pub fn reset_display_draft(&mut self) {
+        for k in ["FULLSCREEN","WINDOW_SIZE","ARMAGETRON_VSYNC","MAX_FPS"] { self.v.remove(&format!(".DISPLAY_{k}")); }
+    }
+    pub fn display_pending(&self) -> bool {
+        ["FULLSCREEN","WINDOW_SIZE","ARMAGETRON_VSYNC","MAX_FPS"].iter().any(|k| self.s(&format!(".DISPLAY_{k}"))!=self.s(k))
+    }
+    pub fn apply_display_draft(&mut self) {
+        for k in ["FULLSCREEN","WINDOW_SIZE","ARMAGETRON_VSYNC","MAX_FPS"] { if let Some(v)=self.v.remove(&format!(".DISPLAY_{k}")) { self.set(k,&v); } }
+    }
     pub fn drop(&mut self, k: &str) -> String { self.v.remove(k).unwrap_or_default() }
     /// Names that start like `s`, for the console's Tab key.
     pub fn find(&self, s: &str, nth: usize) -> Option<String> {
@@ -142,6 +181,23 @@ pub fn t(k: &str) -> String { say(k, &[]) }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn fresh_fps_cap_is_360_and_saved_choices_win() {
+        let mut cfg=Cfg::new();
+        assert_eq!(cfg.i("MAX_FPS"),360);
+        assert_eq!(cfg.i(".DISPLAY_MAX_FPS"),360);
+        for cap in [0, 60, 144, 240, 500] {
+            assert!(cfg.apply(&format!("MAX_FPS {cap}\n")).is_empty());
+            assert_eq!(cfg.i("MAX_FPS"),cap);
+        }
+    }
+    #[test] fn display_changes_wait_for_apply_and_back_discards_the_draft() {
+        let mut cfg=Cfg::new(); let before=cfg.s("FULLSCREEN").to_string();
+        cfg.set(".DISPLAY_FULLSCREEN",if before=="0" {"1"} else {"0"});
+        assert_eq!(cfg.s("FULLSCREEN"),before); assert!(cfg.display_pending());
+        cfg.reset_display_draft(); assert!(!cfg.display_pending());
+        cfg.set(".DISPLAY_MAX_FPS","144"); cfg.apply_display_draft();
+        assert_eq!(cfg.i("MAX_FPS"),144); assert!(!cfg.display_pending());
+    }
     #[test] fn reads_the_original_format() {
         let mut c = Cfg::new();
         let u = c.apply(" PLAYER_1 a\\ b\nSTART_FOV_1 85\nADMIN_PASS secret\nKEYBOARD SCANCODE_J PLAYER_BIND CYCLE_TURN_RIGHT 1\n# x\n");

@@ -22,6 +22,7 @@ gl! {
     Viewport(i32, i32, i32, i32); Finish(); Clear(u32); ClearColor(f32, f32, f32, f32); Enable(u32); Disable(u32); BlendFunc(u32, u32); DepthMask(u8); DepthFunc(u32); PolygonOffset(f32, f32); LineWidth(f32);
     DrawArrays(u32, i32, i32); GenTextures(i32, *mut u32); DeleteTextures(i32, *const u32); BindTexture(u32, u32); TexParameteri(u32, u32, i32); GenerateMipmap(u32);
     TexImage2D(u32, i32, i32, i32, i32, i32, u32, u32, P); ReadPixels(i32, i32, i32, i32, u32, u32, *mut u8); PixelStorei(u32, i32);
+    TexSubImage2D(u32, i32, i32, i32, i32, i32, u32, u32, P);
     GenBuffers(i32, *mut u32); BindBuffer(u32, u32); BufferData(u32, isize, P, u32);
     CreateShader(u32) -> u32; ShaderSource(u32, i32, *const *const u8, *const i32); CompileShader(u32);
     CreateProgram() -> u32; AttachShader(u32, u32); BindAttribLocation(u32, u32, *const u8); LinkProgram(u32); GetProgramiv(u32, u32, *mut i32); UseProgram(u32);

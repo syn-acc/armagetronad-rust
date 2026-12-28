@@ -1,15 +1,20 @@
 //! The original menus: their contents are in menus.txt, this draws them and handles their keys.
 use crate::{binds, cfg::*, math::v2, render::*, text::*};
 
+mod skin;
+pub use skin::enabled as skinned;
+pub fn text_height() -> f32 { skin::layout("").map_or(0.11, |l| l.text_size) }
+
 const TABLE: &str = include_str!("menus.txt");
 const TH: f32 = 0.11;
 /// What plugins change: menus in place of those of the same name, colours, and a mouse that works in here.
 #[derive(Clone, Copy)]
-pub struct Dress { title: C4, text: [f32; 3], on: [f32; 3], help: [f32; 3], arrows: [f32; 3], pub mouse: bool, panel: Option<[f32; 3]>, bar: Option<[f32; 3]>, left: bool, rows: f32, mark: Option<[f32; 3]>, lower: bool, pub sliders: bool, heading: f32, edge: f32 }
+pub struct Dress { title: C4, pub text: [f32; 3], on: [f32; 3], help: [f32; 3], arrows: [f32; 3], pub mouse: bool, panel: Option<[f32; 3]>, bar: Option<[f32; 3]>, left: bool, rows: f32, mark: Option<[f32; 3]>, lower: bool, pub sliders: bool, heading: f32, edge: f32 }
 const PLAIN: Dress = Dress { title: WHITE, text: [1.0; 3], on: [0.8, 0.3, 0.3], help: [1.0; 3], arrows: [1.0, 0.2, 0.2], mouse: false, panel: None, bar: None, left: false, rows: 1.0, mark: None, lower: false, sliders: false, heading: 1.0, edge: 0.06 };
 thread_local! { static LAID: std::cell::RefCell<std::rc::Rc<str>> = std::cell::RefCell::new(TABLE.into()); static DRESS: std::cell::Cell<Dress> = const { std::cell::Cell::new(PLAIN) }; }
 pub fn dressed() -> Dress { DRESS.with(|d| d.get()) }
 pub fn dress(s: &crate::plug::pack::Style) {
+    skin::install(s);
     let mut d = PLAIN;
     for (k, c) in &s.colors { match &**k { "title" => d.title = [c[0], c[1], c[2], 1.0], "text" => d.text = *c, "selected" => d.on = *c, "help" => d.help = *c, "panel" => d.panel = Some(*c), "bar" => d.bar = Some(*c), "mark" => d.mark = Some(*c), _ => d.arrows = *c } }
     d.mouse = s.mouse == Some(true); d.left = s.left == Some(true); d.rows = s.rows.unwrap_or(1.0);
@@ -36,14 +41,14 @@ impl Kind {
     pub fn name(&self) -> &str { match self { Kind::Sub(k) | Kind::Do(k) | Kind::Toggle(k) | Kind::Pick(k, _) | Kind::Num(k, ..) | Kind::Color(k) | Kind::Text(k, ..) | Kind::Key(k) => k, Kind::Exit => "exit", Kind::Note => "" } }
 }
 pub struct Item { pub kind: Kind, pub text: String, pub help: String, pub gap: bool }
-pub struct Menu { pub id: String, pub title: String, pub items: Vec<Item>, pub sel: usize, pub off: f32, pub cur: usize, pub center: f32, pub below: f32, home: bool }
+pub struct Menu { pub id: String, pub title: String, pub items: Vec<Item>, pub sel: usize, pub off: f32, pub cur: usize, pub center: f32, pub below: f32, home: bool, entered: Option<f64>, help_changed: Option<(usize,String,f64)>, focus: Option<f32>, pub hits: Vec<(usize, [f32; 4])>, pub canvas: bool, pub corner_focus: bool, corner: Option<String>, corner_hit: [f32; 4] }
 /// A page of text that any key closes.
 pub struct Page { pub title: String, pub text: String, pub from: usize }
 
 
 #[derive(Default)]
 pub struct Ui {
-    pub stack: Vec<Menu>, pub page: Option<Page>, pub grab: Option<String>, rep: Option<(u32, char, f64, f64)>, rail: (f32, f32), pub held: bool, pub frame: u32, pub game: bool, pub net: bool,
+    pub stack: Vec<Menu>, pub page: Option<Page>, pub grab: Option<String>, rep: Option<(u32, char, f64, f64)>, rail: (f32, f32), pub held: bool, number: Option<(String, String)>, pub frame: u32, pub game: bool, pub net: bool,
 }
 /// What the program has to do after a key.
 #[derive(PartialEq, Debug)]
@@ -51,7 +56,19 @@ pub enum Out { None, Closed, Set(String), Do(String) }
 
 fn both(k: &str) -> String { t(k) }
 impl Menu {
-    pub fn new(id: &str, title: String) -> Menu { Menu { id: id.into(), title, items: vec![], sel: 0, off: 0.7, cur: 0, center: 0.0, below: 0.4, home: false } }
+    pub fn new(id: &str, title: String) -> Menu { Menu { id: id.into(), title, items: vec![], sel: 0, off: 0.7, cur: 0, center: 0.0, below: 0.4, home: false, entered: None, help_changed: None, focus: None, hits: vec![], canvas: false, corner_focus: false, corner: None, corner_hit: [0.0; 4] } }
+    /// Lua callback references are recycled during a refresh; they are not row identities.
+    pub fn restore_selection(&mut self, old: &Menu) {
+        let first=|m: &Menu| m.items.iter().position(|i| !matches!(i.kind,Kind::Note)).unwrap_or(0);
+        let selected=old.items.get(old.sel);
+        let same=self.items.iter().position(|i| selected.is_some_and(|previous| {
+            if self.id.starts_with("plugin:") { !previous.text.is_empty() && i.text==previous.text }
+            else { !previous.kind.name().is_empty() && i.kind.name()==previous.kind.name() }
+        }));
+        self.sel=same.unwrap_or_else(|| if self.items.len()==old.items.len() {old.sel} else {first(self)});
+        if matches!(self.items[self.sel].kind,Kind::Note) {self.sel=first(self);}
+        self.keep_presentation(old);
+    }
     pub fn add(&mut self, kind: Kind, text: String, help: String) { self.items.push(Item { kind, text, help, gap: false }) }
     pub fn build(id: &str, cfg: &Cfg, game: bool, net: bool) -> Menu {
         let name = cfg.s("PLAYER_1").to_string();
@@ -78,6 +95,7 @@ impl Menu {
                     let text = match &*k { "keys_player" => t("player_input_text"), "keys_camera" => t("player_camera_input_text"), "keys_global" => t("misc_global_key_text"), "play" if game => t("game_menu_ingame_text"), _ => say(title, &["1"]) };
                     m.add(Kind::Sub(k), text, say(w[2], &["1"]))
                 }
+                "corner" => { if let Some((id, page)) = k.strip_prefix("plug:").and_then(|s| s.split_once(':')) { if crate::plug::app::shows(id) { m.corner = Some(format!("plug:page {id} {page}")); } } }
                 "!" if k.starts_with("plug:") => { let (id, page) = k[5..].split_once(':').unwrap_or((&k[5..], "")); if crate::plug::app::shows(id) { m.add(Kind::Do(format!("plug:page {id} {page}")), t(w[2]), t(w[3])) } }
                 "!" if k.starts_with("looks:") => m.add(Kind::Do(format!("plug:looks {}", &k[6..])), t(w[2]), t(w[3])),
                 "!" if k == "back" => m.add(Kind::Exit, t(w[2]), t(w[3])),
@@ -86,8 +104,24 @@ impl Menu {
                 "c" => m.add(Kind::Color(k), t(w[2]), t(w[3])),
                 "x" | "C" => m.add(Kind::Text(k, w[2].parse().unwrap_or(16), w[0] == "C"), t(w[3]), t(w[4])),
                 "i" | "r" => { let n = |i: usize| w[i].parse().unwrap_or(0.0); m.add(Kind::Num(k, n(2), n(3), n(4)), t(w[5]), t(w[6])) }
+                "q" => m.add(Kind::Toggle(format!(".PLUG:{k}:{}", w[2])), t(w[3]), t(w[4])),
+                "v" => {
+                    let values = w[5..].iter().filter_map(|v| v.split_once(':')).map(|(v, label)| (v.to_string(), t(label), String::new())).collect();
+                    m.add(Kind::Pick(format!(".PLUG:{k}:{}", w[2]), values), t(w[3]), t(w[4]));
+                }
+                "p" => {
+                    let group = w[2];
+                    let key = format!(".PLUGPRE:{k}:{group}");
+                    let v = w[5..].iter().filter_map(|v| v.split_once(':')).map(|(v, label)| (if v == "default" { String::new() } else { format!("{group}.{v}") }, t(label), String::new())).collect();
+                    m.add(Kind::Pick(key, v), t(w[3]), t(w[4]));
+                }
                 "s" => { let v = w[4..].iter().filter_map(|c| c.split_once(':')).map(|(v, k)| (v.to_string(), both(&format!("{k}_text")), t(&format!("{k}_help")))).map(|(v, a, b)| (v, a, if b.ends_with("_help") { String::new() } else { b })).collect(); m.add(Kind::Pick(k, v), t(w[2]), t(w[3])) }
-                "w" => { let v = ["640 x 480", "800 x 600", "1024 x 768", "1280 x 720", "1280 x 800", "1280 x 1024", "1366 x 768", "1600 x 900", "1680 x 1050", "1920 x 1080", "2560 x 1440"].map(|s| (s.to_string(), s.to_string(), String::new())).to_vec(); m.add(Kind::Pick(k, v), t(w[2]), t(w[3])) }
+                "w" => { if k==".DISPLAY_WINDOW_SIZE" {
+                    let mut v=vec![("desktop".to_string(),"desktop".to_string(),String::new())];
+                    for value in ["1280 x 720","1600 x 900","1920 x 1080","2560 x 1440","3840 x 2160"] {v.push((value.into(),value.into(),String::new()));}
+                    if !v.iter().any(|v|v.0==cfg.s(&k)) {v.push((cfg.s(&k).into(),cfg.s(&k).into(),String::new()));}
+                    m.add(Kind::Pick(k,v),t(w[2]),t(w[3])); continue
+                } let v = ["640 x 480", "800 x 600", "1024 x 768", "1280 x 720", "1280 x 800", "1280 x 1024", "1366 x 768", "1600 x 900", "1680 x 1050", "1920 x 1080", "2560 x 1440"].map(|s| (s.to_string(), s.to_string(), String::new())).to_vec(); m.add(Kind::Pick(k, v), t(w[2]), t(w[3])) }
                 _ => {}
             }
             if gap && m.items.len() > n { m.items[n].gap = true; gap = false }
@@ -96,7 +130,8 @@ impl Menu {
         m.home = id == "main" && !game;
         let text = |k: String| Kind::Text(k, 128, false);
         match id {
-            "main" => { if !m.items.iter().any(|i| matches!(&i.kind, Kind::Do(a) if a == "plugins")) { m.add(Kind::Do("plugins".into()), t("plugins"), t("plugins_help")) } m.title = if game { t("ingame_menu_text") } else { say("main_menu_text", &["0.2.9-r"]) }; if out {} else if game { m.add(Kind::Exit, t("ingame_menu_exit_text"), t("ingame_menu_exit_help")) } else { m.add(Kind::Do("quit".into()), t("main_menu_exit_text"), t("main_menu_exit_help")) } return m }
+            "main" => { if !m.items.iter().any(|i| matches!(&i.kind, Kind::Do(a) if a == "plugins") || match &i.kind {
+                Kind::Sub(id) => table.split("\n= ").find(|block| block.starts_with(&format!("{id} "))).is_some_and(|block| block.lines().any(|line| line.starts_with("! plugins ") && !line.ends_with(" game") && !line.ends_with(" net"))), _ => false }) { m.add(Kind::Do("plugins".into()), t("plugins"), t("plugins_help")) } m.title = if game { t("ingame_menu_text") } else { say("main_menu_text", &["0.2.9-r"]) }; if out {} else if game { m.add(Kind::Exit, t("ingame_menu_exit_text"), t("ingame_menu_exit_help")) } else { m.add(Kind::Do("quit".into()), t("main_menu_exit_text"), t("main_menu_exit_help")) } return m }
             "play" if game => m.title = t("game_menu_ingame_text"),
             "keys_player" => keys(&mut m, binds::PLAYER),
             // every key on one page
@@ -135,13 +170,15 @@ impl Menu {
         m.center = -0.75; m.below = -1.0; m.cur = text.chars().count(); m.off = -0.7;
         m
     }
+    pub fn keep_presentation(&mut self, old: &Menu) { self.off = old.off; self.cur = old.cur; self.entered = old.entered; self.focus = old.focus; self.corner_focus = old.corner_focus; }
     pub fn is_line(&self) -> bool { self.below < 0.0 }
     /// How high a row is; plugins may make it smaller.
     fn th(&self) -> f32 { if self.is_line() { TH } else { TH * dressed().rows } }
-    pub fn y(&self, i: usize) -> f32 { self.off - self.th() * ((i + 1) as f32 + 0.5 * self.items[..=i].iter().filter(|i| i.gap).count() as f32) }
+    pub fn y(&self, i: usize) -> f32 { if !self.is_line() { if let Some(l) = skin::layout(if self.id == "main" && !self.home { "pause" } else { &self.id }) { return self.skin_y(i, l) } } self.off - self.th() * ((i + 1) as f32 + 0.5 * self.items[..=i].iter().filter(|i| i.gap).count() as f32) }
     /// Where the rows begin; under a big heading the first menu starts lower.
     fn top(&self) -> f32 { if self.is_line() { -0.7 } else if self.home && dressed().heading > 1.0 { 0.29 } else { 0.7 } }
     pub fn scroll(&mut self, ts: f32) {
+        if !self.is_line() { if let Some(l) = skin::layout(if self.id == "main" && !self.home { "pause" } else { &self.id }) { return self.skin_scroll(l) } }
         let (top, bot) = (self.top(), -1.0 + self.below);
         let by = |off: &mut f32, d: f32| { if ts * 15.0 > 1.0 || d.abs() < 1e-6 { *off += d } else { *off += d * (ts * 6.0 / (10.0 * d.abs().sqrt()).min(1.0)).min(1.0) } };
         let y = self.y(self.sel);
@@ -167,11 +204,15 @@ fn num(x: f64) -> String { let s = format!("{x:.4}"); s.trim_end_matches('0').tr
 impl Ui {
     pub fn open(&self) -> bool { !self.stack.is_empty() || self.page.is_some() }
     /// Whether letters are written where we are, and Space is one of them.
-    pub fn writes(&self) -> bool { self.page.is_none() && self.grab.is_none() && self.stack.last().is_some_and(|m| matches!(m.items[m.sel].kind, Kind::Text(..))) }
+    pub fn writes(&self) -> bool { self.number.is_some() || self.page.is_none() && self.grab.is_none() && self.stack.last().is_some_and(|m| matches!(m.items[m.sel].kind, Kind::Text(..))) }
     pub fn typing(&self) -> bool { self.stack.last().is_some_and(|m| m.is_line()) }
-    pub fn enter(&mut self, id: &str, cfg: &Cfg) { let m = Menu::build(id, cfg, self.game, self.net); self.push(m) }
-    pub fn push(&mut self, mut m: Menu) { self.rep = None; if let Kind::Text(k, ..) = &m.items[m.sel].kind { if !m.is_line() { m.cur = cfg_len(k) } } self.stack.push(m) }
-    pub fn close(&mut self) { self.stack.clear(); self.page = None; self.grab = None; self.rep = None }
+    pub fn enter(&mut self, id: &str, cfg: &mut Cfg) {
+        let m = Menu::build(id, cfg, self.game, self.net);
+        if m.items.iter().any(|i| [".FLOOR_STYLE", ".BIKE_FINISH"].contains(&i.kind.name())) { cfg.begin_appearance(); }
+        self.push(m)
+    }
+    pub fn push(&mut self, mut m: Menu) { self.rep = None; if !m.is_line() && skin::layout(if m.id == "main" && !m.home { "pause" } else { &m.id }).is_some() { m.off = 0.0 } if let Kind::Text(k, ..) = &m.items[m.sel].kind { if !m.is_line() { m.cur = cfg_len(k) } } self.stack.push(m) }
+    pub fn close(&mut self) { self.stack.clear(); self.page = None; self.grab = None; self.rep = None; self.number = None }
     pub fn up(&mut self) { self.rep = None }
     /// Which row of which menu is chosen.
     pub fn at(&self) -> (usize, usize) { (self.stack.len(), self.stack.last().map_or(0, |m| m.sel)) }
@@ -200,6 +241,21 @@ impl Ui {
         self.act(k, c, cfg)
     }
     fn act(&mut self, k: u32, c: char, cfg: &mut Cfg) -> Out {
+        if let Some((key, draft)) = &mut self.number {
+            match k {
+                27 => { self.number = None; self.rep = None; }
+                13 => {
+                    let value = draft.parse::<f64>().ok().filter(|n| n.is_finite());
+                    if let Some(Kind::Num(_, lo, hi, _)) = self.stack.last().and_then(|m| m.items.get(m.sel)).map(|i| &i.kind) {
+                        if let Some(n) = value { let key = key.clone(); cfg.set(&key, &num(n.clamp(*lo, *hi))); self.number = None; self.rep = None; return Out::Set(key) }
+                    }
+                }
+                8 => { draft.pop(); }
+                _ if c.is_ascii_digit() || matches!(c, '.' | '-' | '+') => { if draft.len() < 24 { draft.push(c); } }
+                _ => {}
+            }
+            return Out::None
+        }
         let Some(m) = self.stack.last_mut() else { return Out::None };
         let n = m.items.len();
         if let Kind::Text(key, max, colored) = &m.items[m.sel].kind {
@@ -230,6 +286,28 @@ impl Ui {
             }
             if used { return if s == before { Out::None } else { cfg.set(&key, &s.iter().collect::<String>()); if m.is_line() { Out::None } else { Out::Set(key) } } }
         }
+        if m.canvas && matches!(k, 9 | 0x25..=0x28) {
+            if k == 9 { m.sel = (m.sel + if unsafe { crate::win::GetKeyState(0x10) < 0 } { n - 1 } else { 1 }) % n; }
+            else if let Some((_, [l, b, r, t])) = m.hits.iter().find(|(i, _)| *i == m.sel) {
+                let (x, y) = ((l+r)*0.5, (b+t)*0.5);
+                let mut best = f32::MAX;
+                for &(i, [l,b,r,t]) in &m.hits {
+                    let (dx,dy) = ((l+r)*0.5-x, (b+t)*0.5-y);
+                    let (along,across) = match k { 0x25 => (-dx,dy), 0x27 => (dx,dy), 0x26 => (dy,dx), _ => (-dy,dx) };
+                    let cost = along*along + across*across*4.0;
+                    if along > 0.001 && cost < best { best = cost; m.sel = i; }
+                }
+            }
+            return Out::None
+        }
+        if let Some(action) = &m.corner {
+            if k == 9 { m.corner_focus = !m.corner_focus; return Out::None }
+            if m.corner_focus {
+                if k == 13 || k == 32 { self.rep = None; return Out::Do(action.clone()) }
+                m.corner_focus = false;
+                if k == 27 { return Out::None }
+            }
+        }
         let wrap = cfg.b("WRAP_MENU");
         let step = |sel: usize, d: i32| { let i = sel as i32 + d; if i < 0 { if wrap { n - 1 } else { 0 } } else if i as usize >= n { if wrap { 0 } else { n - 1 } } else { i as usize } };
         match k {
@@ -245,6 +323,13 @@ impl Ui {
                 for _ in 0..m.items.len() { m.sel = step(m.sel, d); if !matches!(m.items[m.sel].kind, Kind::Note) { break } }
                 if let Kind::Text(k, ..) = &m.items[m.sel].kind { m.cur = cfg.s(k).chars().count() }
             }
+            0x21 | 0x22 | 0x24 | 0x23 if skin::layout(if m.id == "main" && !m.home { "pause" } else { &m.id }).is_some() => {
+                let l = skin::layout(if m.id == "main" && !m.home { "pause" } else { &m.id }).unwrap();
+                let page = ((l.top - l.bottom) / l.row_gap).floor().max(1.0) as usize;
+                m.sel = match k { 0x24 => 0, 0x23 => n - 1, 0x21 => m.sel.saturating_sub(page), _ => (m.sel + page).min(n - 1) };
+                let d = if k == 0x21 || k == 0x24 { 1 } else { -1 };
+                for _ in 0..n { if !matches!(m.items[m.sel].kind, Kind::Note) { break } m.sel = step(m.sel, d); }
+            }
             0x25 | 0x27 => { let d = if k == 0x25 { -1 } else { 1 }; return change(&m.items[m.sel].kind, d, cfg) }
             8 | 0x2E => if let Kind::Key(a) = &m.items[m.sel].kind { let a = a.clone(); cfg.binds.retain(|b| b.1 != a); return Out::Set("KEYBOARD".into()) },
             // the key itself writes nothing; its letter comes separately
@@ -253,10 +338,11 @@ impl Ui {
                 self.rep = None;
                 match &m.items[m.sel].kind {
                     Kind::Exit => { self.stack.pop(); if self.stack.is_empty() { return Out::Closed } }
-                    Kind::Sub(id) => { let id = id.clone(); self.enter(&id, cfg) }
+                    Kind::Sub(id) => { let id = id.clone(); if id=="display" {cfg.reset_display_draft();} self.enter(&id, cfg) }
                     Kind::Do(a) => return Out::Do(a.clone()),
                     Kind::Key(a) => self.grab = Some(a.clone()),
                     Kind::Toggle(_) | Kind::Pick(..) => return change(&m.items[m.sel].kind, 1, cfg),
+                    Kind::Num(key, ..) if skin::layout(&m.id).is_some() => self.number = Some((key.clone(), num(cfg.f(key)))),
                     Kind::Text(..) if m.is_line() => { let id = m.id.clone(); self.stack.pop(); return Out::Do(id) }
                     _ => {}
                 }
@@ -268,9 +354,13 @@ impl Ui {
     /// The entry under the mouse, if it can be chosen.
     fn under(m: &Menu, y: f32) -> Option<usize> { (0..m.items.len()).find(|i| (m.y(*i) - y).abs() < m.th() * 0.5 && !matches!(m.items[*i].kind, Kind::Note)) }
     /// The mouse moved: what it is on is chosen. Only for plugins that ask for it.
-    pub fn point(&mut self, y: f32, cfg: &Cfg) {
-        if self.page.is_some() || self.grab.is_some() || self.typing() || !(-0.7..0.8).contains(&y) { return }
-        if let Some(m) = self.stack.last_mut() { if let Some(i) = Self::under(m, y) { if i != m.sel { m.sel = i; if let Kind::Text(k, ..) = &m.items[i].kind { m.cur = cfg.s(k).chars().count() } } } }
+    pub fn point(&mut self, x: f32, y: f32, cfg: &Cfg) {
+        if self.page.is_some() || self.grab.is_some() || self.typing() { return }
+        if let Some(m) = self.stack.last_mut() {
+            let [l,b,r,t] = m.corner_hit;
+            m.corner_focus = m.corner.is_some() && x >= l && x <= r && y >= b && y <= t;
+            if m.corner_focus { return }
+            if let Some(i) = if m.canvas || skin::layout(if m.id == "main" && !m.home { "pause" } else { &m.id }).is_some() { m.skin_under(x, y) } else { Self::under(m, y) } { if i != m.sel { m.sel = i; if let Kind::Text(k, ..) = &m.items[i].kind { m.cur = cfg.s(k).chars().count() } } } }
     }
     /// The mouse pulls the slider it went down on.
     pub fn slide(&mut self, x: f32, cfg: &mut Cfg) -> Out {
@@ -285,12 +375,13 @@ impl Ui {
     /// Is the mouse on the slider of the chosen row?
     pub fn grips(&self, x: f32, y: f32) -> bool { dressed().sliders && self.page.is_none() && x > self.rail.0 - 0.02 && x < self.rail.1 + 0.02 && self.stack.last().is_some_and(|m| matches!(m.items[m.sel].kind, Kind::Num(..)) && Self::under(m, y) == Some(m.sel)) }
     /// A mouse button in a menu as the key it stands for: left chooses, right goes back, or down for a value; the wheel moves.
-    pub fn click(&self, b: u16, y: f32) -> u32 {
+    pub fn click(&self, b: u16, x: f32, y: f32) -> u32 {
         if self.page.is_some() { return if b == 0x204 { 0x26 } else if b == 0x205 { 0x28 } else { 13 } }
         let Some(m) = self.stack.last() else { return 0 };
+        if b == 0x201 && m.corner_focus { return 13 }
         let value = matches!(m.items[m.sel].kind, Kind::Num(..) | Kind::Pick(..) | Kind::Color(_));
-        let on = Self::under(m, y) == Some(m.sel);
-        match b { 0x201 if on => if value { 0x27 } else { 13 }, 0x203 if on && value => 0x25, 0x203 => 27, 0x204 => 0x26, 0x205 => 0x28, _ => 0 }
+        let on = (if m.canvas || skin::layout(if m.id == "main" && !m.home { "pause" } else { &m.id }).is_some() { m.skin_under(x, y) } else { Self::under(m, y) }) == Some(m.sel);
+        match b { 0x201 if on => if value && !(skinned() && matches!(m.items[m.sel].kind, Kind::Num(..))) { 0x27 } else { 13 }, 0x203 if on && value => 0x25, 0x203 => 27, 0x204 => 0x26, 0x205 => 0x28, _ => 0 }
     }
     pub fn draw(&mut self, r: &mut Renderer, cfg: &Cfg, now: f64, ts: f32) {
         self.frame = self.frame.wrapping_add(1);
@@ -303,6 +394,8 @@ impl Ui {
             for l in p.text.lines().skip(p.from) { if f.bottom() < -1.0 { break } r.write(&mut f, l, Codes::Use); r.write(&mut f, "0xRESETT\n", Codes::Use) }
             return;
         }
+        if self.stack.last().is_some_and(|m| m.canvas) { return }
+        if self.draw_skin(r, cfg, now, ts) { return }
         let Some(m) = self.stack.last_mut() else { return };
         m.scroll(ts);
         let w = 0.05 * r.size.1 as f32 / r.size.0 as f32 * 4.0 / 3.0;
@@ -438,6 +531,38 @@ mod tests {
             for i in &m.items { if let Kind::Pick(k, v) = &i.kind { for o in v { assert!(!o.1.contains('_') && o.2 != format!("{}_help", o.1), "{k}: no text for {}", o.1) } } match &i.kind { Kind::Sub(k) => assert!(ids.contains(&&**k) || k.starts_with("book"), "{k}"), Kind::Toggle(k) | Kind::Pick(k, _) | Kind::Color(k) | Kind::Num(k, ..) => assert!(cfg.has(k), "{k}"), _ => {} } }
         } }
     }
+    #[test] fn appearance_choices_name_imported_modes_and_preserve_filters() {
+        lay("= appearance appearance\ns .FLOOR_STYLE floor help 0:clear 1:textured\ns .BIKE_FINISH bike help 0:solid 1:textured\n! back back help\n");
+        for detail in 0..=3 { for filter in [-1, 0, 9728, 9729, 9984, 9987] {
+            let mut cfg=Cfg::new();
+            cfg.set("FLOOR_DETAIL",&detail.to_string());
+            for k in ["TEXTURE_MODE_0", "TEXTURE_MODE_2"] { cfg.set(k,&filter.to_string()); }
+            let mut ui=Ui::default(); ui.enter("appearance",&mut cfg);
+            let selected=|ui:&Ui,cfg:&Cfg,n:usize| match &ui.stack.last().unwrap().items[n].kind {Kind::Pick(k,v)=>pick(cfg,k,v).unwrap(),_=>panic!()};
+            assert_eq!(selected(&ui,&cfg,0),usize::from(detail!=0));
+            assert_eq!(selected(&ui,&cfg,1),usize::from(filter>=0));
+            assert_eq!((cfg.i("FLOOR_DETAIL"),cfg.i("TEXTURE_MODE_0"),cfg.i("TEXTURE_MODE_2")),(detail,filter,filter),"opening must not change real preferences");
+            let expected=if filter>0 {filter} else {9987};
+            for _ in 0..4 {
+                let textured=selected(&ui,&cfg,0)==0;
+                ui.key(0x27,'\0',0,&mut cfg,0.0); ui.up();
+                assert_eq!(cfg.i("FLOOR_DETAIL"),if textured {2} else {0});
+                if textured {assert_eq!(cfg.i("TEXTURE_MODE_0"),expected);}
+            }
+            ui.stack.last_mut().unwrap().sel=1;
+            for _ in 0..4 {
+                let textured=selected(&ui,&cfg,1)==0;
+                ui.key(0x27,'\0',0,&mut cfg,0.0); ui.up();
+                assert_eq!(cfg.i("TEXTURE_MODE_2"),if textured {expected} else {-1});
+            }
+            cfg.set(".BIKE_FINISH","0"); ui.close(); ui.enter("appearance",&mut cfg);
+            assert_eq!(selected(&ui,&cfg,1),0);
+            ui.stack.last_mut().unwrap().sel=1;
+            ui.key(13,'\0',0,&mut cfg,0.0);
+            assert_eq!(cfg.i("TEXTURE_MODE_2"),9987,"reopening with solid uses the source fallback filter");
+        } }
+        lay("");
+    }
     #[test] fn a_plugins_menu_has_gaps_a_way_back_and_sliders() {
         lay("= main a\n> play x\ngap net\ngap\n! back a b game\n! quit a b !game\n= sound a\nr CAMERA_CUSTOM_RISE 0 100 .5 a b\n= keys_all a\n! back a b\n");
         let cfg = Cfg::new();
@@ -445,7 +570,7 @@ mod tests {
         let m = Menu::build("keys_all", &cfg, false, false);
         assert_eq!((m.items.iter().filter(|i| matches!(i.kind, Kind::Exit)).count(), m.items.iter().filter(|i| i.gap).count()), (1, 3)); assert!(matches!(&m.items[1].kind, Kind::Key(k) if k.contains("TURN")), "the driving keys come first");
         let (mut u, mut c) = (Ui::default(), Cfg::new());
-        u.enter("sound", &c); u.rail = (0.0, 1.0);
+        u.enter("sound", &mut c); u.rail = (0.0, 1.0);
         assert_eq!(u.slide(0.252, &mut c), Out::Set("CAMERA_CUSTOM_RISE".into())); assert_eq!(c.f("CAMERA_CUSTOM_RISE"), 25.0);
         assert_eq!(u.slide(0.251, &mut c), Out::None); u.slide(9.0, &mut c); assert_eq!(c.f("CAMERA_CUSTOM_RISE"), 100.0);
         lay("");
@@ -460,16 +585,19 @@ mod tests {
         assert_eq!(u.key(32, '\0', 57, &mut cfg, 0.0), Out::None);
         assert!(u.typing());
         assert_eq!(u.key(13, '\0', 28, &mut cfg, 0.0), Out::Do("say".into()));
-        u.enter("camera", &cfg);
+        u.enter("camera", &mut cfg);
         assert!(!u.writes());
     }
     #[test] fn keys_move_and_change() {
         let mut cfg = Cfg::new(); let mut u = Ui::default();
-        u.enter("camera", &cfg);
+        u.enter("camera", &mut cfg);
         let mut k = |u: &mut Ui, k: u32, c: char| u.key(k, c, 0, &mut cfg, 0.0);
         k(&mut u, 0x28, '\0'); assert_eq!(k(&mut u, 0x27, '\0'), Out::Set("START_FOV_1".into()));
         k(&mut u, 0x26, '\0'); k(&mut u, 0x26, '\0'); assert_eq!(k(&mut u, 13, '\0'), Out::Closed);
-        u.enter("player", &Cfg::new()); k(&mut u, 'x' as u32, 'x'); k(&mut u, 8, '\0'); k(&mut u, 8, '\0');
+        u.enter("player", &mut Cfg::new()); k(&mut u, 'x' as u32, 'x'); k(&mut u, 8, '\0'); k(&mut u, 8, '\0');
         assert_eq!((cfg.i("START_FOV_1"), cfg.s("PLAYER_1")), (90, "Player "));
     }
 }
+
+/// Whether a styled page suppresses its decorative background and row motion.
+pub fn plain_page(id: &str) -> bool { skin::layout(id).is_some_and(|l| l.plain) }

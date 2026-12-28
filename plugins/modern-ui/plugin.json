@@ -1,10 +1,16 @@
 {
   "id": "modern-ui",
-  "name": "Modern UI",
-  "version": "0.1.0",
-  "api": 2,
-  "author": "RCL (draft)",
-  "licence": "GPL-2.0-or-later; font Manrope under OFL-1.1",
-  "summary": "Short menus with the mouse, a clear font and a new in-game display",
-  "permissions": ["hud", "game", "settings", "menu"]
+  "name": "Retrocycles Aesthetics",
+  "version": "0.4.2",
+  "api": 6,
+  "author": "Ellis / retrocycles contributors",
+  "licence": "GPL-2.0-or-later; Manrope OFL-1.1",
+  "summary": "The Retrocycles client appearance: native-pixel Manrope, source menus, recorded artwork, browser, HUD and preset galleries.",
+  "permissions": [
+    "hud",
+    "game",
+    "settings",
+    "menu",
+    "sound"
+  ]
 }

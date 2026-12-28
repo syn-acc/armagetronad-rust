@@ -21,8 +21,8 @@ These files are taken over byte for byte, under the same licence:
 | `src/snd/*` | `sound/` |
 
 ## Plugins that come with it
-`plugins/modern-ui`: [its credits](plugins/modern-ui/CREDITS.txt). Its font is Manrope, SIL Open Font License 1.1 ([OFL.txt](plugins/modern-ui/OFL.txt)).
-Its sounds are made by `tools/sounds.py`.
+`plugins/modern-ui`: the aesthetics of Ellis's client at `7eb28e1d`, including its original artwork, recordings, replay and preset captures; [full credits](plugins/modern-ui/CREDITS.txt) and [asset manifest](plugins/modern-ui/ASSETS.json). Its font is Manrope, SIL Open Font License 1.1 ([OFL.txt](plugins/modern-ui/OFL.txt)).
+Its sound effects are copied from the pinned source client; their source hashes and attribution are retained in the plugin.
 
 ## Lua 5.4.9
 `src/lua`, Copyright (C) 1994-2026 Lua.org, PUC-Rio, MIT licence; the text is at the end of [src/lua/lua.h](src/lua/lua.h).
@@ -30,3 +30,7 @@ Its sounds are made by `tools/sounds.py`.
 
 ## Rust
 The program contains the Rust standard library (MIT or Apache-2.0) and MinGW-w64's runtime parts (their own permissive licences).
+
+Native font rasterization and aesthetics presentation are adapted from
+37715/retrocycles (`7eb28e1d`), GPL-2.0-or-later. Bundled Manrope is under
+OFL-1.1; the font licence and direct asset provenance are in plugins/modern-ui.

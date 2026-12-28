@@ -2,8 +2,8 @@
 use super::json::Json;
 use std::collections::BTreeMap;
 
-pub const API: f64 = 2.0;
-const MOST_FILES: usize = 256;
+pub const API: f64 = 6.0;
+const MOST_FILES: usize = 512;
 const MOST_PACKED: usize = 8_000_000;
 const MOST_UNPACKED: usize = 32_000_000;
 pub type Files = BTreeMap<String, Vec<u8>>;
@@ -104,7 +104,7 @@ pub fn unzip(b: &[u8]) -> R<Files> {
     let n = u16(end + 10)?;
     let mut at = u32(end + 16)?;
     if u16(end + 4)? != 0 || u16(end + 6)? != 0 || u16(end + 8)? != n { return Err(bad()) }
-    if n > MOST_FILES { return Err("the package has more than 256 files".into()) }
+    if n > MOST_FILES { return Err("the package has more than 512 files".into()) }
     let (mut o, mut seen, mut total) = (Files::new(), std::collections::BTreeSet::new(), 0);
     for _ in 0..n {
         if at > end || !b[at..end].starts_with(b"PK\x01\x02") { return Err(bad()) }
@@ -140,7 +140,7 @@ pub fn folder(dir: &std::path::Path) -> R<Files> {
             if m.is_dir() { todo.push((e.path(), name + "/")); continue }
             if !m.is_file() { continue }
             total += m.len() as usize;
-            if o.len() >= MOST_FILES || total > MOST_UNPACKED { return Err("it has more than 256 files or 32 MB".into()) }
+            if o.len() >= MOST_FILES || total > MOST_UNPACKED { return Err("it has more than 512 files or 32 MB".into()) }
             o.insert(name, std::fs::read(e.path()).map_err(|e| e.to_string())?);
         }
     }
@@ -210,9 +210,9 @@ pub fn wav(b: &[u8]) -> R<(Vec<f32>, f64)> {
 }
 
 // ---- plugin.json ----
-pub const MAY: [(&str, &str); 11] = [
+pub const MAY: [(&str, &str); 12] = [
     ("hud", "draw over the game and the menus"), ("game", "see what the score table and your gauges show"), ("chat", "read, change and hide chat lines"), ("menu", "add pages to the menu"), ("settings", "remember its own settings"),
-    ("sound", "play its sounds"), ("web", "use the internet, only at"), ("join", "take you to a server when you press its button or key"), ("server", "know which server you are on, and the ticket it gave you"),
+    ("credentials", "store and read its own sign-in in Windows Credential Manager"), ("sound", "play its sounds"), ("web", "use the internet, only at"), ("join", "take you to a server when you press its button or key"), ("server", "know which server you are on, and the ticket it gave you"),
     ("config", "change settings beyond how the game looks and sounds, with its presets"),
     ("practice", "see every cycle, in local games only"),
 ];
@@ -242,7 +242,7 @@ pub fn wants(s: &str) -> Vec<(String, String)> { s.split(',').filter_map(|w| { l
 pub fn info(f: &Files, id: &str) -> R<Info> {
     let j = f.get("plugin.json").filter(|b| b.len() <= 16000).and_then(|b| Json::parse(b)).filter(|j| matches!(j, Json::Obj(_))).ok_or("its plugin.json is missing or cannot be read")?;
     if !id_ok(id) || j.get("id").str() != id { return Err("its id is not allowed, or not the file's name".into()) }
-    if *j.get("api") != Json::Num(API) { return Err("it was made for another version of the client".into()) }
+    if ![Json::Num(API), Json::Num(5.0), Json::Num(4.0), Json::Num(3.0), Json::Num(2.0)].contains(j.get("api")) { return Err("it was made for another version of the client".into()) }
     let mut o = Info { id: id.into(), version: j.get("version").str().into(), ..Default::default() };
     if version(&o.version).is_none() { return Err("its version is not three plain numbers".into()) }
     for (k, most, to) in [("name", 40, &mut o.name), ("author", 80, &mut o.author), ("licence", 80, &mut o.licence), ("summary", 160, &mut o.summary)] {
@@ -266,17 +266,104 @@ pub fn info(f: &Files, id: &str) -> R<Info> {
         let last = n.rsplit('/').next().unwrap_or("");
         if n.ends_with(".png") { let p = png(b).map_err(of)?; dots += p.0 * p.1; if dots > 32 << 20 { return Err("its pictures are too large together".into()) } } else if n.ends_with(".wav") { wav(b).map_err(of)?; } else if last == "style.json" { style(b).map_err(of)?; } else if last == "arena.json" { crate::arena::read(b).map_err(of)?; }
         else if n == "language.txt" { language(b).map_err(of)?; }
+        else if last == "sound.json" { sound_bank(b).map_err(of)?; }
+        else if n == "font.json" { font_metrics(b).map_err(of)?; }
+        else if n == "font-native.json" {
+            let path=native_font(b).map_err(of)?;
+            let data=f.get(&path).ok_or("native font file is missing")?;
+            if data.len()>4*1024*1024 || !data.starts_with(&[0,1,0,0]) && !data.starts_with(b"OTTO") {return Err("native font must be a bounded OpenType/TrueType file".into())}
+        }
     }
     Ok(o)
 }
+pub fn native_font(b: &[u8]) -> R<String> {
+    let j=Json::parse(b).ok_or("invalid native font description")?;
+    let path=j.get("file").str();
+    if !path.starts_with("fonts/") || !path.ends_with(".ttf") || !name_ok(path) {return Err("native font must name a TTF inside fonts/".into())}
+    Ok(path.into())
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SoundBank { pub kind: &'static str, pub game_gain: f32, pub watched_turn_gain: f64 }
+pub fn sound_bank(b: &[u8]) -> R<SoundBank> {
+    let j = Json::parse(b).ok_or("invalid sound bank")?;
+    let kind = match j.get("bank").str() { "original" => "original", "silent" => "silent", "plugin" => "plugin", _ => return Err("sound bank must be original, silent or plugin".into()) };
+    let gain = |name| match j.get(name) {
+        Json::Null => Ok(1.0),
+        Json::Num(n) if n.is_finite() && (0.0..=4.0).contains(n) => Ok(*n),
+        _ => Err(format!("{name} must be between 0 and 4")),
+    };
+    Ok(SoundBank { kind, game_gain: gain("game_gain")? as f32, watched_turn_gain: gain("watched_turn_gain")? })
+}
+/// Optional advances exported from the source font, not guessed from its ink.
+pub struct FontMetrics { pub glyphs: Box<[(f32, f32); 256]>, pub aspect: f32, pub size: (f32, f32), pub height_scale: f32, pub top_offset: f32 }
+pub fn font_metrics(b: &[u8]) -> R<FontMetrics> {
+    let j = Json::parse(b).ok_or("invalid font metrics")?;
+    let number = |j: &Json| match j { Json::Num(n) if n.is_finite() => Some(*n as f32), _ => None };
+    let aspect = number(j.get("cell_aspect")).filter(|n| (0.25..=2.0).contains(n)).ok_or("invalid cell aspect")?;
+    let w = number(j.get("width")).filter(|n| *n >= 256.0 && *n <= 2048.0 && *n % 16.0 == 0.0).ok_or("invalid font width")?;
+    let h = number(j.get("height")).filter(|n| *n >= 128.0 && *n <= 2048.0 && *n % 8.0 == 0.0).ok_or("invalid font height")?;
+    let height_scale = match j.get("height_scale") { Json::Null => 1.0, v => number(v).filter(|n| (0.5..=4.0).contains(n)).ok_or("invalid font height scale")? };
+    let top_offset = match j.get("top_offset") { Json::Null => 0.0, v => number(v).filter(|n| (-1.0..=1.0).contains(n)).ok_or("invalid font top offset")? };
+    if ((w / 16.0) / (h / 8.0) - aspect).abs() > 0.001 { return Err("font cell aspect does not match its dimensions".into()) }
+    let Json::List(g) = j.get("glyphs") else { return Err("missing glyph metrics".into()) };
+    if g.len() != 256 { return Err("256 glyph metrics required".into()) }
+    let mut glyphs = Box::new([(0.0, 0.0); 256]);
+    for (i, g) in g.iter().enumerate() {
+        let Json::List(g) = g else { return Err("invalid glyph metric".into()) };
+        if g.len() != 2 { return Err("glyph metric requires offset and advance".into()) }
+        let a = number(&g[0]).filter(|a| (-2.0..=2.0).contains(a)).ok_or("invalid glyph offset")?;
+        let n = number(&g[1]).filter(|n| (0.0..=4.0).contains(n)).ok_or("invalid glyph advance")?;
+        glyphs[i] = (a, n);
+    }
+    Ok(FontMetrics { glyphs, aspect, size: (w, h), height_scale, top_offset })
+}
 #[derive(Clone, Default, PartialEq, Debug)]
-pub struct Style { pub colors: Vec<(String, [f32; 3])>, pub mouse: Option<bool>, pub left: Option<bool>, pub proportional: Option<bool>, pub rows: Option<f32>, pub lower: Option<bool>, pub sliders: Option<bool>, pub heading: Option<f32>, pub edge: Option<f32> }
+pub struct Style { pub colors: Vec<(String, [f32; 3])>, pub mouse: Option<bool>, pub left: Option<bool>, pub proportional: Option<bool>, pub rows: Option<f32>, pub lower: Option<bool>, pub sliders: Option<bool>, pub heading: Option<f32>, pub edge: Option<f32>, pub layout: Option<Layout>, pub screens: std::collections::BTreeMap<String, Layout>, pub subtitle: Option<String> }
+/// Menu coordinates use -1..1. Typography is independent of row spacing.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Layout {
+    pub left: f32, pub top: f32, pub bottom: f32, pub row_gap: f32, pub group_gap: f32,
+    pub text_size: f32, pub primary_size: f32, pub title_size: f32, pub title_y: f32,
+    pub subtitle_size: f32, pub value_column: f32, pub help_x: f32, pub help_y: f32, pub help_size: f32,
+    pub enter_rate: f32, pub focus_rate: f32, pub enter_offset: f32, pub plain: bool,
+}
+impl Default for Layout {
+    fn default() -> Self { Self { left: -0.55, top: 0.60, bottom: -0.645, row_gap: 0.078, group_gap: 0.04, text_size: 0.078, primary_size: 0.11, title_size: 0.0936, title_y: 0.7936, subtitle_size: 0.058, value_column: 0.70, help_x: -0.95, help_y: -0.64, help_size: 0.043, enter_rate: 9.0, focus_rate: 20.0, enter_offset: 0.025, plain: false } }
+}
+fn layout(j: &Json, mut l: Layout) -> R<Layout> {
+    let Json::Obj(v) = j else { return Err("layout must be an object".into()) };
+    for (k, v) in v {
+        if k == "plain" { let Json::Bool(b) = v else { return Err("layout plain must be a boolean".into()) }; l.plain = *b; continue }
+        let Json::Num(n) = v else { return Err(format!("layout {k} must be a number")) };
+        let (to, lo, hi) = match k.as_str() {
+            "left" => (&mut l.left, -0.95, 0.3), "top" => (&mut l.top, -0.5, 0.8), "bottom" => (&mut l.bottom, -0.85, 0.4),
+            "row_gap" => (&mut l.row_gap, 0.04, 0.25), "group_gap" => (&mut l.group_gap, 0.0, 0.25),
+            "text_size" => (&mut l.text_size, 0.025, 0.15), "primary_size" => (&mut l.primary_size, 0.025, 0.25),
+            "title_size" => (&mut l.title_size, 0.03, 0.3), "title_y" => (&mut l.title_y, -0.4, 0.9),
+            "subtitle_size" => (&mut l.subtitle_size, 0.025, 0.10), "value_column" => (&mut l.value_column, 0.15, 1.2),
+            "help_x" => (&mut l.help_x, -0.95, 0.3), "help_y" => (&mut l.help_y, -0.95, 0.8), "help_size" => (&mut l.help_size, 0.025, 0.10),
+            "enter_rate" => (&mut l.enter_rate, 1.0, 60.0), "focus_rate" => (&mut l.focus_rate, 1.0, 60.0), "enter_offset" => (&mut l.enter_offset, 0.0, 0.1),
+            _ => return Err(format!("there is no layout {k}")),
+        };
+        if !n.is_finite() || !(lo..=hi).contains(n) { return Err(format!("layout {k} is outside {lo} to {hi}")) }
+        *to = *n as f32;
+    }
+    if l.bottom >= l.top { return Err("layout bottom must be below top".into()) }
+    Ok(l)
+}
 pub const COLORS: [&str; 8] = ["mark", "title", "text", "selected", "help", "arrows", "panel", "bar"];
 pub fn color(s: &str) -> Option<[f32; 3]> { let h = s.strip_prefix('#').filter(|h| h.len() == 6 && h.bytes().all(|c| c.is_ascii_hexdigit()))?; let n = u32::from_str_radix(h, 16).ok()?; Some([16, 8, 0].map(|k| (n >> k & 255) as f32 / 255.0)) }
 pub fn style(b: &[u8]) -> R<Style> {
     let Some(Json::Obj(v)) = Json::parse(b) else { return Err("cannot be read".into()) };
     let mut o = Style::default();
+    if let Some((_, v)) = v.iter().find(|(k, _)| k == "layout") { o.layout = Some(layout(v, Layout::default())?); }
+    if let Some((_, Json::Obj(screens))) = v.iter().find(|(k, _)| k == "screens") {
+        if screens.len() > 80 || o.layout.is_none() { return Err("screens requires layout and at most 80 menus".into()) }
+        for (name, v) in screens { if name.len() > 80 || name.chars().any(char::is_control) { return Err("invalid screen name".into()) } o.screens.insert(name.clone(), layout(v, o.layout.unwrap())?); }
+    }
     for (k, v) in v { match v { Json::Bool(m) if k == "mouse" => o.mouse = Some(m), Json::Bool(m) if k == "left" => o.left = Some(m), Json::Bool(m) if k == "proportional" => o.proportional = Some(m), Json::Bool(m) if k == "lower" => o.lower = Some(m), Json::Bool(m) if k == "sliders" => o.sliders = Some(m),
+        Json::Obj(_) if k == "layout" || k == "screens" => {},
+        Json::Str(s) if k == "subtitle" && s.len() <= 60 && !s.chars().any(char::is_control) => o.subtitle = Some(plain(&s, 60)),
         Json::Num(n) if k == "heading" => { if !(1.0..=4.0).contains(&n) { return Err("heading is a number from 1 to 4".into()) } o.heading = Some(n as f32) }
         Json::Num(n) if k == "edge" => { if !(0.02..=0.4).contains(&n) { return Err("edge is a number from 0.02 to 0.4".into()) } o.edge = Some(n as f32) }
         Json::Num(n) if k == "rows" => { if !(0.4..=1.5).contains(&n) { return Err("rows is a number from 0.4 to 1.5".into()) } o.rows = Some(n as f32) } Json::Str(s) if COLORS.contains(&&*k) => o.colors.push((k, color(&s).ok_or("a colour is \"#RRGGBB\"")?)), _ => return Err(format!("there is no {}", plain(&k, 40))) } }
@@ -298,6 +385,35 @@ pub fn language(b: &[u8]) -> R<Vec<(String, String)>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn native_font_description_stays_inside_the_plugin() {
+        assert_eq!(native_font(br#"{"file":"fonts/manrope.ttf"}"#).unwrap(),"fonts/manrope.ttf");
+        for b in [br#"{"file":"../font.ttf"}"#.as_slice(),br#"{"file":"fonts/../font.ttf"}"#,br#"{"file":"C:/font.ttf"}"#,br#"{"file":"fonts/font.exe"}"#] {assert!(native_font(b).is_err());}
+    }
+    #[test] fn competitive_geometry_font_and_sound_data_are_bounded() {
+        let s = style(include_bytes!("../../plugins/modern-ui/style.json")).unwrap();
+        assert_eq!(s.screens["main"].left, -0.78);
+        for bad in [r#"{"layout":[]}"#, r#"{"layout":{"text_size":-1}}"#, r#"{"layout":{"left":1e999}}"#,
+            r#"{"layout":{"bottom":0.4,"top":0.3}}"#, r#"{"layout":{"text_size":"big"}}"#,
+            r#"{"screens":{"main":{}}}"#, r#"{"layout":{},"screens":[]}"#, r#"{"layout":{"unknown":1}}"#] {
+            assert!(style(bad.as_bytes()).is_err(), "{bad}");
+        }
+        let bytes = include_bytes!("../../plugins/modern-ui/font.json");
+        let font = font_metrics(bytes).unwrap(); assert_eq!(font.size, (2048.0,2048.0));
+        assert_eq!((font.height_scale, font.top_offset), (2.0, 0.25));
+        assert!(font.glyphs[b'W' as usize].1 > font.glyphs[b'i' as usize].1);
+        let text = std::str::from_utf8(bytes).unwrap();
+        for bad in [text.replace("\"cell_aspect\":0.5", "\"cell_aspect\":0"),
+            text.replace("\"height_scale\":2", "\"height_scale\":5"),
+            text.replace("\"top_offset\":0.25", "\"top_offset\":2"),
+            text.replace("2048", "2049"), text.replace("\"glyphs\":[", "\"glyphs\":[[0,99],"), "{}".into()] {
+            assert!(font_metrics(bad.as_bytes()).is_err());
+        }
+        assert_eq!(sound_bank(br#"{"bank":"original"}"#).unwrap().kind, "original");
+        assert_eq!(sound_bank(br#"{"bank":"silent"}"#).unwrap().kind, "silent");
+        assert_eq!(sound_bank(br#"{"bank":"plugin","game_gain":2,"watched_turn_gain":4}"#).unwrap(), SoundBank { kind: "plugin", game_gain: 2.0, watched_turn_gain: 4.0 });
+        for bad in [r#"{"bank":"plugin","game_gain":5}"#, r#"{"bank":"plugin","watched_turn_gain":-1}"#, r#"{"bank":"plugin","game_gain":"2"}"#] { assert!(sound_bank(bad.as_bytes()).is_err()); }
+        for bad in [r#"{"bank":"unknown"}"#, r#"{"bank":0}"#, "{}", "[]"] { assert!(sound_bank(bad.as_bytes()).is_err()); }
+    }
     #[test] fn pictures_read_as_windows_reads_them() {
         for p in ["font", "font_extra", "font_s", "floor", "floor_a", "floor_b", "rim_wall", "dir_wall", "sky", "shadow", "cycle_body", "cycle_wheel"] {
             let b = std::fs::read(format!("src/tex/{p}.png")).unwrap();

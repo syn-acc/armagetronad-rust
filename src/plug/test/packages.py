@@ -74,7 +74,7 @@ for n in ["../up.txt", "/abs.txt", "a/../../up.txt", "c:x.txt", "a//b", ".hidden
 # zipfile would write this one with a slash
 pack("backslash", "file name", [("main.lua", "x = 1"), ("a@b.txt", "x")], change=lambda d: d.replace(b"a@b.txt", b"a\\b.txt"))
 pack("same-name", "file name", [("main.lua", "x = 1"), ("A.txt", "x"), ("a.txt", "y")])
-pack("many", "256 files", [("main.lua", "x = 1")] + [("f%d" % i, "") for i in range(256)])
+pack("many", "512 files", [("main.lua", "x = 1")] + [("f%d" % i, "") for i in range(512)])
 pack("bomb", "32 MB", [("main.lua", "x = 1"), ("big", b"\0" * 33000000)])
 pack("bomb-lies", "damaged", [("main.lua", "x = 1"), ("big", b"\0" * 33000000)], change=field(b"PK\1\2", 24, "<I", 1000))
 pack("large", "8 MB", [("main.lua", "x = 1"), ("big", random.Random(1).randbytes(8000000))])

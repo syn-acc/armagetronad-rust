@@ -1,7 +1,26 @@
-Modern UI, draft
+Retrocycles Aesthetics
 
-Order and wording of the menus, layout of the in-game display and the scoreboard: after a GPL-2.0 client made for the league, with its maker's permission. Written again for the plugin format.
-Font: Manrope, copyright 2018 The Manrope Project Authors, SIL Open Font License 1.1 (OFL.txt).
-Sounds: made by a script from sine waves and noise. No recording is used.
-Pale and night arena, arrow bike: RCL's first client, GPL-2.0.
-Camera presets: from the league's resources page.
+Presentation adapted from Ellis's competitive C++ CLIENT, reference
+8a573fb04c905761c93d4f35ca70fadcbcff2303:
+https://github.com/jamie-legg/retrocycles-rcl-client
+https://github.com/37715/retrocycles
+The presentation code is GPL-2.0-or-later; see LICENSE.txt.
+
+Manrope: Copyright 2018 The Manrope Project Authors, OFL-1.1; see OFL.txt.
+The supplied font is unchanged. Native API 2 atlases are generated from it by
+tools/build_modern_ui.py, using the standard Rust client's atlas format.
+
+Sounds: exact supplied native/classic-ui/audio recordings:
+cyclrun.wav (engine), turn.wav, scrape.wav (spark), focus.wav (menu movement),
+and activate.wav (menu selection). The original game explosion is retained.
+
+Menu background: the unchanged public replay dataset supplied with the client;
+see data/replay-origin.json. The data is only decorative menu artwork, never
+live cycle information or a scoreboard/leaderboard service.
+
+Camera presets: original Armagetron, Koala, Ellis, Olive and Kronkleberry.
+Wall textures: original Armagetron, Ellis and Koala. See data/preset-origins.json.
+ASSETS.json records exact original file paths and SHA-256 hashes.
+
+No account, rank, flag, medal or competitive-service assets are in this skin.
+Those are preserved separately in prototypes/rcl-competitive.

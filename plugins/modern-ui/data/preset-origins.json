@@ -1,0 +1,265 @@
+{
+  "league_source_bundle": "https://retrocyclesleague.com/_next/static/chunks/app/(hub)/resources/page-660570b2110fbfd9.js",
+  "original_wall": {
+    "local": "wall-textures/original/dir_wall.png",
+    "source": "pinned Armagetron Advanced v0.2.9.3.1 textures/dir_wall.png",
+    "sha256": "99166c0f5a29c0098303a4b7096edbbb339662e80d2892660c1bd4497bc0dfe9"
+  },
+  "original_camera_settings": {
+    "source": "effective startup defaults in pinned Armagetron Advanced v0.2.9.3.1",
+    "commit": "a59ab0cda54b8eb06fddbcd567824555812ca252",
+    "camera": "config/settings_visual.cfg (included by config/settings.cfg)",
+    "start_fov_1": "src/engine/ePlayer.cpp"
+  },
+  "assets": [
+    {
+      "author": "Ellis",
+      "kind": "wall texture",
+      "section": "https://retrocyclesleague.com/resources?section=game-setup#custom-walls",
+      "url": "https://retrocyclesleague.com/assets/walltextures/ellis/dir_wall.png",
+      "local": "wall-textures/ellis/dir_wall.png",
+      "format": "PNG",
+      "width": 256,
+      "height": 256,
+      "mode": "RGBA",
+      "bytes": 856,
+      "sha256": "b7f78c73b95c5c3f0e38b1bcd6838f8360a81baa0fc435ec6904e2a7161154d2",
+      "rights_metadata": {}
+    },
+    {
+      "author": "Koala",
+      "kind": "wall texture",
+      "section": "https://retrocyclesleague.com/resources?section=game-setup#custom-walls",
+      "url": "https://retrocyclesleague.com/assets/walltextures/koala/dir_wall.png",
+      "local": "wall-textures/koala/dir_wall.png",
+      "format": "PNG",
+      "width": 256,
+      "height": 256,
+      "mode": "RGBA",
+      "bytes": 11866,
+      "sha256": "c64426d88f2709dff07ac40c6d728961f5bf7f51466c7cc084ed7c274a611d5c",
+      "rights_metadata": {}
+    }
+  ],
+  "camera_profiles": [
+    {
+      "name": "legacy",
+      "author": "Armagetron Advanced",
+      "settings_source": "original_camera_settings",
+      "complete_camera_fields": 15
+    },
+    {
+      "name": "balanced",
+      "author": "Koala",
+      "settings_source": "https://retrocyclesleague.com/resources?section=game-setup#custom-cameras",
+      "complete_camera_fields": 15
+    },
+    {
+      "name": "elevated",
+      "author": "Ellis",
+      "settings_source": "https://retrocyclesleague.com/resources?section=game-setup#custom-cameras",
+      "complete_camera_fields": 15
+    },
+    {
+      "name": "fixed",
+      "author": "Olive",
+      "settings_source": "https://retrocyclesleague.com/resources?section=game-setup#custom-cameras",
+      "complete_camera_fields": 15,
+      "fov": 90,
+      "speed_dependent_rise_back": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "adaptive",
+      "author": "Kronkleberry",
+      "settings_source": "https://retrocyclesleague.com/resources?section=game-setup#custom-cameras",
+      "complete_camera_fields": 15,
+      "fov": 90,
+      "speed_dependent_rise_back": [
+        0.4,
+        0.5
+      ]
+    }
+  ],
+  "wall_profiles": [
+    {
+      "name": "legacy",
+      "texture": "wall-textures/original/dir_wall.png",
+      "author": "Armagetron Advanced"
+    },
+    {
+      "name": "glass",
+      "texture": "wall-textures/ellis/dir_wall.png",
+      "author": "Ellis"
+    },
+    {
+      "name": "smooth",
+      "texture": "wall-textures/koala/dir_wall.png",
+      "author": "Koala"
+    },
+    {
+      "name": "neon",
+      "texture_mode": -1,
+      "source": "Syn texture-disabled preset; stock engine renders untextured walls"
+    }
+  ],
+  "preview_gallery": {
+    "renderer": "Unmodified Armagetron Advanced 0.2.9.3.1 native world renderer (eGrid/gCamera/gCycle/gNetPlayerWall/gWallRim)",
+    "generator": "native/classic-ui/preset_capture.cpp (AA_TEST_DRIVER only)",
+    "generator_sha256": "6b6a64c38227505246c31ab5018cdb9f759be8238a68c37d90a0b4ae07de7c67",
+    "reproduce": "native/classic-ui/generate_presets.ps1; review output, then use -Install",
+    "width": 512,
+    "height": 288,
+    "format": "PNG RGB8",
+    "postprocessing": "4x4 area downsample of native framebuffer; no image generation or illustrative editing",
+    "frozen_scene": {
+      "game_time": 20,
+      "cycle_speed": 20,
+      "arena_bounds": [
+        [
+          100,
+          100
+        ],
+        [
+          400,
+          400
+        ]
+      ],
+      "arena_wall_height": 10,
+      "blue_cycle": {
+        "position": [
+          250,
+          250
+        ],
+        "direction": [
+          1,
+          0
+        ],
+        "trail": [
+          [
+            310,
+            242
+          ],
+          [
+            270,
+            242
+          ],
+          [
+            270,
+            230
+          ],
+          [
+            235,
+            230
+          ],
+          [
+            235,
+            250
+          ],
+          [
+            250,
+            250
+          ]
+        ],
+        "distance": 122
+      },
+      "orange_cycle": {
+        "position": [
+          285,
+          275
+        ],
+        "direction": [
+          -1,
+          0
+        ],
+        "trail": [
+          [
+            267,
+            300
+          ],
+          [
+            305,
+            300
+          ],
+          [
+            305,
+            275
+          ],
+          [
+            285,
+            275
+          ]
+        ],
+        "distance": 83
+      },
+      "floor": "Original stock textured floor, RGB .2/.2/.2",
+      "wall_comparison_camera": {
+        "position": [
+          242,
+          222
+        ],
+        "height": 10.5,
+        "direction": [
+          20,
+          22
+        ],
+        "pitch": -0.28,
+        "fov": 58
+      },
+      "camera_comparison": "Each preset has all 15 explicit camera settings, including custom mode, neutral FOV90 where source omitted, zoom0, reversal speed4 and stock speed factors unless fixed. Native camera settled 240 steps of 1/60 with world frozen; original wall texture for all five.",
+      "trail_attachment": "Native gNetPlayerWall::RenderBegin rear anchor/taper, driven by actual cycle trail distance"
+    },
+    "images": [
+      {
+        "local": "camera-previews/legacy.png",
+        "bytes": 60151,
+        "sha256": "cb9a2b1d7fa3614467769deee29c1fbf4667e5bbdb7e191206ae3eaae97b8c25"
+      },
+      {
+        "local": "camera-previews/balanced.png",
+        "bytes": 68771,
+        "sha256": "4a72fbce4cc29fb04da69bcd1ced7b465596a84d108edd82348735a6d0b40e8f"
+      },
+      {
+        "local": "camera-previews/elevated.png",
+        "bytes": 64577,
+        "sha256": "677f7fedc2a75f4e3c06d7deffd6b9c5cdfd32ec5141926ac2fb1981b5caa176"
+      },
+      {
+        "local": "camera-previews/fixed.png",
+        "bytes": 69796,
+        "sha256": "895206955726fd57bc5bfd5cb30d5ab189d6fa205d3683cd61e36f6eb07e29c1"
+      },
+      {
+        "local": "camera-previews/adaptive.png",
+        "bytes": 65815,
+        "sha256": "5bcf643abe45f3791148c8757b5a3ba14f099806ae46c143cf227a6db75b8c66"
+      },
+      {
+        "local": "wall-previews/legacy.png",
+        "bytes": 79959,
+        "sha256": "430b1dfe4a28842b53d779c419bbc82711558eeab9adbc53b25f1cccbe0594c6"
+      },
+      {
+        "local": "wall-previews/glass.png",
+        "bytes": 75157,
+        "sha256": "74480b20f18b844fde4f1443318ed7eb7b354a35fbde933de50c2a93bab363da"
+      },
+      {
+        "local": "wall-previews/smooth.png",
+        "bytes": 78075,
+        "sha256": "87b18c4875f45e7e7e1b01edc3874526c51a31a665371d42b5068b8ac5e44df1"
+      },
+      {
+        "local": "wall-previews/neon.png",
+        "bytes": 52423,
+        "sha256": "e2941ac893b98cf8edeffaf215cc6ff203152e7c6fe0b1bca2a4ae5083a76381"
+      }
+    ],
+    "render_width": 2048,
+    "render_height": 1152,
+    "runtime_sampling": "Exact pixels in padded texture, GL_LINEAR, no mipmap rescale"
+  }
+}

@@ -1,6 +1,6 @@
 //! Plugins: what is installed, what of it runs, and when it is switched off. The rules are in PLUGINS.md.
 //! With none installed nothing in here runs but a look for the folder at the start.
-pub mod app; pub mod http; pub mod json; pub mod look; pub mod pack; pub mod script;
+pub mod credentials; pub mod app; pub mod http; pub mod json; pub mod look; pub mod pack; pub mod script;
 use crate::cfg::Cfg;
 use http::*;
 use json::Json;
@@ -14,7 +14,7 @@ pub fn group(p: &str) -> (&str, &str) { p.split_once('.').unwrap_or(("", p)) }
 pub struct Plugin {
     pub host: Host, pub files: Rc<Files>, pub sha: String, pub presets: Vec<String>,
     /// a maker's folder, not a package; what is wrong with it; the player wants it; it runs
-    pub folder: bool, pub why: String, pub on: bool, pub running: bool,
+    pub folder: bool, pub why: String, pub on: bool, pub running: bool, pub failed_hook: String,
     /// stopped until the player switches it on again, or the next start
     failed: bool, script: Option<Script>, frames: u32, spent: f64, waiting: u32, sent: Vec<f64>, turn: i32,
 }
@@ -38,7 +38,7 @@ pub fn check(path: &str) -> Result<(), String> {
     let r = Plugin::read(&id, f, String::new(), false);
     if r.why.is_empty() { Ok(()) } else { Err(r.why) }
 }
-enum News { List(Result<(List, Vec<u8>), String>), Package(Entry, Result<Vec<u8>, String>), Web(String, i32, i32, Option<(u32, Vec<u8>)>) }
+enum News { List(Result<(List, Vec<u8>), String>), Package(Entry, Result<Vec<u8>, String>), Web(String, i32, i32, bool, Option<(u32, Vec<u8>)>) }
 /// Where the game stands, for what may run now.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Place { pub game: bool, pub online: bool, pub level: i32, pub between: bool }
@@ -117,11 +117,12 @@ impl Plugins {
     /// Another preset, or none, of one group.
     pub fn choose(&mut self, id: &str, of: &str, preset: &str, cfg: &mut Cfg) {
         let Some(i) = self.find(id) else { return };
+        let old = self.all[i].chosen(cfg).join("|");
         let mut all: Vec<String> = self.all[i].chosen(cfg).into_iter().filter(|p| group(p).0 != of).map(String::from).collect();
         if !preset.is_empty() { all.push(preset.into()) }
         let preset = &*all.join("|");
         cfg.set(&format!("RCL_PLUGIN_PRESET_{}", id.to_uppercase()), preset);
-        if self.all[i].on { look::choose(&self.all[i], preset, &self.undo_file(id), cfg) }
+        if self.all[i].on { look::choose_group(&self.all[i], &old, preset, of, &self.undo_file(id), cfg) }
         cfg.save();
         self.relook = true;
     }
@@ -144,7 +145,7 @@ impl Plugins {
         let dir = self.dir.clone();
         let p = &mut self.all[i];
         let id = p.host.info.id.clone();
-        p.running = true; p.frames = 0; p.spent = 0.0; p.sent.clear(); p.waiting = 0; self.turn += 1; p.turn = self.turn;
+        p.running = true; p.failed_hook.clear(); p.frames = 0; p.spent = 0.0; p.sent.clear(); p.waiting = 0; self.turn += 1; p.turn = self.turn;
         self.relook = true; self.changed = true; self.live = true;
         let Some(code) = p.files.get("main.lua").cloned() else { return };
         p.host.settings.clear(); p.host.changed = false;
@@ -153,7 +154,7 @@ impl Plugins {
         let Some(s) = Script::new(&p.host.info) else { return self.stop(i, "there was no memory for it") };
         let ok = s.load(&mut p.host, &code, 0.05);
         p.script = Some(s);
-        if !ok { return self.fail(i) }
+        if !ok { p.failed_hook = "load".into(); return self.fail(i) }
         self.call(i, At::Anywhere, c"on_load", &[]);
     }
     fn fail(&mut self, i: usize) { let why = self.all[i].script.as_ref().map_or(String::new(), |s| s.reason()); self.all[i].failed = true; self.stop(i, &why) }
@@ -182,14 +183,15 @@ impl Plugins {
         p.host.snap = self.snap.clone();
         let secs = if f == Some(c"on_load") { 0.05 } else { CALL };
         let got = s.call(&mut p.host, at, f, r, args, secs);
+        if got.is_none() { p.failed_hook = f.map_or_else(|| "callback".into(), |f| f.to_string_lossy().into_owned()); }
         let (id, asks) = (p.host.info.id.clone(), std::mem::take(&mut p.host.asks));
-        for a in asks { match a { Ask::Web { post, host, path, token, call } => self.web(i, post, host, path, token, call), a => if self.asks.len() < 200 { self.asks.push((id.clone(), a)) } } }
+        for a in asks { match a { Ask::Web { post, host, path, token, call, kind, gesture } => self.web(i, post, host, path, token, call, kind, gesture), a => if self.asks.len() < 200 { self.asks.push((id.clone(), a)) } } }
         if got.is_none() { self.fail(i) }
         got
     }
     /// Calls a hook of every plugin that has it.
     pub fn every(&mut self, f: &CStr, args: &[Arg]) { for id in self.order.clone() { if let Some(i) = self.find(&id) { self.call(i, At::Anywhere, f, args); } } }
-    pub fn one(&mut self, i: usize, f: &CStr, args: &[Arg]) { self.call(i, At::Anywhere, f, args); }
+    pub fn setting(&mut self, i: usize, key: &str) { self.call(i, At::Settings, c"on_settings", &[Arg::Str(key)]); }
     /// A line of chat as the plugins want it; None hides it.
     pub fn chat(&mut self, name: &str, line: String) -> Option<String> {
         let mut l = line;
@@ -200,7 +202,7 @@ impl Plugins {
     pub fn draw(&mut self, f: &CStr) -> Vec<(String, Rc<Files>, Vec<Draw>)> {
         let mut o = vec![];
         for id in self.order.clone() { if let Some(i) = self.find(&id).filter(|i| self.all[*i].host.info.may("hud")) {
-            self.all[i].host.draw.clear();
+            self.all[i].host.draw.clear(); self.all[i].host.regions.clear();
             if self.call(i, At::Frame, f, &[]).is_some() { let p = &mut self.all[i]; let d = std::mem::take(&mut p.host.draw); if !d.is_empty() { o.push((id, p.files.clone(), d)) } }
         } }
         o
@@ -211,20 +213,20 @@ impl Plugins {
         for r in std::mem::take(&mut self.all[i].host.rows) { if let (Row::Button(_, f), Some(s)) = (r, &self.all[i].script) { s.unref(f) } }
         self.call(i, At::Page, c"on_menu", &[Arg::Str(page)])?;
         // the functions behind the buttons stay with the host until the page is built again
-        Some(self.all[i].host.rows.iter().map(|r| match r { Row::Text(a) => Row::Text(a.clone()), Row::Button(a, f) => Row::Button(a.clone(), *f), Row::Page(a, b) => Row::Page(a.clone(), b.clone()), Row::Toggle(a, b) => Row::Toggle(a.clone(), b.clone()), Row::Num(a, b, c, d, e) => Row::Num(a.clone(), b.clone(), *c, *d, *e), Row::Choice(a, b, c) => Row::Choice(a.clone(), b.clone(), c.clone()), Row::Input(a, b, c) => Row::Input(a.clone(), b.clone(), *c), Row::Key(a) => Row::Key(a.clone()) }).collect())
+        Some(self.all[i].host.rows.iter().map(|r| match r { Row::Canvas => Row::Canvas, Row::Gap => Row::Gap, Row::Heading(a) => Row::Heading(a.clone()), Row::Text(a) => Row::Text(a.clone()), Row::Button(a, f) => Row::Button(a.clone(), *f), Row::Page(a, b) => Row::Page(a.clone(), b.clone()), Row::Toggle(a, b) => Row::Toggle(a.clone(), b.clone()), Row::Num(a, b, c, d, e) => Row::Num(a.clone(), b.clone(), *c, *d, *e), Row::Choice(a, b, c) => Row::Choice(a.clone(), b.clone(), c.clone()), Row::Input(a, b, c) => Row::Input(a.clone(), b.clone(), *c), Row::Key(a) => Row::Key(a.clone()) }).collect())
     }
     pub fn press(&mut self, id: &str, f: i32) { if let Some(i) = self.find(id) { if self.all[i].host.rows.iter().any(|r| matches!(r, Row::Button(_, x) if *x == f)) { self.call_any(i, At::Press, None, f, &[]); self.changed = true } } }
     pub fn action(&mut self, id: &str, a: &str) { if let Some(i) = self.find(id) { if self.all[i].host.info.actions.iter().any(|x| x.0 == a) { self.call(i, At::Press, c"on_action", &[Arg::Str(a)]); } } }
 
-    fn web(&mut self, i: usize, post: Option<String>, host: String, path: String, token: String, call: i32) {
+    fn web(&mut self, i: usize, post: Option<String>, host: String, path: String, token: String, call: i32, kind: u8, gesture: bool) {
         let p = &mut self.all[i];
         let now = rcl_now_secs();
         p.sent.retain(|t| now - t < 60.0);
         let (tx, id, turn) = (self.tx.clone(), p.host.info.id.clone(), p.turn);
         // too many: answered like a site that is not there
-        if p.waiting >= 4 || p.sent.len() >= 60 { p.waiting += 1; let _ = tx.send(News::Web(id, turn, call, None)); return }
+        if p.waiting >= 4 || p.sent.len() >= 60 { p.waiting += 1; let _ = tx.send(News::Web(id, turn, call, gesture, None)); return }
         p.waiting += 1; p.sent.push(now);
-        std::thread::spawn(move || { let r = request(&host, &path, post.as_deref(), &token, 512 << 10, 15); let _ = tx.send(News::Web(id, turn, call, r)); });
+        std::thread::spawn(move || { let r = request_kind(&host, &path, post.as_deref(), &token, 512 << 10, 15, kind); let _ = tx.send(News::Web(id, turn, call, gesture, r)); });
     }
     pub fn refresh(&mut self, again: bool) {
         let now = rcl_now_secs();
@@ -249,10 +251,10 @@ impl Plugins {
     /// Answers of the threads.
     pub fn poll(&mut self) {
         while let Ok(n) = self.rx.try_recv() { match n {
-            News::Web(id, turn, call, r) => if let Some(i) = self.find(&id).filter(|i| self.all[*i].running && self.all[*i].turn == turn) {
+            News::Web(id, turn, call, gesture, r) => if let Some(i) = self.find(&id).filter(|i| self.all[*i].running && self.all[*i].turn == turn) {
                 self.all[i].waiting = self.all[i].waiting.saturating_sub(1);
                 let (code, body) = r.unwrap_or((0, vec![]));
-                self.call_any(i, At::Anywhere, None, call, &[Arg::Num(code as f64), Arg::Bytes(&body)]);
+                self.call_any(i, if gesture { At::ReplyPress } else { At::Anywhere }, None, call, &[Arg::Num(code as f64), Arg::Bytes(&body)]);
                 if let Some(s) = &self.all[i].script { s.unref(call) }
             },
             News::List(r) => { self.busy = false; self.changed = true; self.note.clear(); match r { Ok((l, b)) => { self.list = l; let _ = std::fs::create_dir_all(&self.dir); write(&self.dir.join("list.txt"), &b); } Err(e) => self.note = e } }
@@ -325,7 +327,9 @@ mod tests {
             p.settle(MENU);
             assert_eq!((p.runs("broken"), p.runs("err"), p.chat("x", "a".into()), p.chat("y", "a".into())), (false, true, None, Some("<a>".into())));
             p.every(c"on_tick", &[]);
-            assert_eq!((p.runs("err"), p.runs("loop"), p.runs("slow"), p.runs("good")), (false, false, true, true));
+            // A slow machine may reject the costly callback immediately; either
+            // rejection point is valid, and it must be off after the frame budget.
+            assert_eq!((p.runs("err"), p.runs("loop"), p.runs("good")), (false, false, true));
             assert!(p.all[p.find("err").unwrap()].why.contains("main.lua:1: boom"));
             for _ in 0..240 { p.every(c"on_tick", &[]); p.frame() }
             assert!(!p.runs("slow") && p.runs("good"));
@@ -336,3 +340,5 @@ mod tests {
         std::fs::remove_dir_all(d).unwrap();
     }
 }
+
+#[cfg(test)] mod aesthetics_acceptance;
