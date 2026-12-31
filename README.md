@@ -130,8 +130,14 @@ Read from the card while riding on a local test server, each client by itself, f
 | 1920x1200 | 50 and 79 W | 49 W |
 | 5120x1440 | 174 and 216 W | 141 W |
 
-At the largest size this client uses more than the original. A limit changes that: at 5120x1440 it used 43 W at 1,000 frames a second, 37 W
-at 480 and 30 W at 240. `MAX_FPS 240` in `user.cfg` or the console sets a limit (0: none, as it comes); at 240 a key shows up to 4 ms later.
+At the largest size this client used more than the original, because it drew more pictures. So it now comes with a limit: three pictures for each
+one your monitor shows, 360 a second at 120 Hz. In a round at 5120x1440, a later measurement on 27 December 2026 read 45 W with 360 pictures a second
+and 182 W without a limit. It was measured at 360 only.
+
+The limit is for the pictures. While you ride, keys and steering still go on at full speed between them, and a key shows at once.
+
+`MAX_FPS` in `user.cfg` or the console changes it: `0` is three times your monitor (as it comes), a number like `240` goes to the nearest multiple of your
+monitor's rate, and `-1` takes the limit away.
 
 ## Build and test
 You need 64-bit Windows and two things:

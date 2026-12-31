@@ -30,7 +30,7 @@ What the hooks do in a test:
   finished the picture. **This does slow the original down:** with it on it made about 1900 frames a second here, without it about
   2450. So the pictures are counted with it off. For the three other numbers both clients wait in the same way, ours in its `--bench` mode.
 - **Graphics card, playing online:** the frame limit. The original has none of its own, so the hook waits after each picture until
-  the next is due. Our client's own limit (`MAX_FPS`) works the same way: wait, then read the keys, then draw.
+  the next is due. In these measurements our client's `MAX_FPS` works the same way: wait, then read the keys, then draw.
 - **Playing online:** up to 200 times a second one line per player goes to a file. Our client does the same with `--trace`.
 - Outside a test each hook is one comparison per picture.
 

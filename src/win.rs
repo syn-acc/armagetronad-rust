@@ -30,7 +30,8 @@ pub type H = *mut c_void;
     pub fn SetWindowLongPtrW(h: H, i: i32, v: isize) -> isize;
     pub fn SetWindowPos(h: H, a: H, x: i32, y: i32, w: i32, hh: i32, f: u32) -> i32;
     pub fn MonitorFromWindow(h: H, f: u32) -> H;
-    pub fn GetMonitorInfoW(h: H, m: *mut [i32; 10]) -> i32;
+    pub fn GetMonitorInfoW(h: H, m: *mut i32) -> i32;
+    pub fn EnumDisplaySettingsW(d: *const u16, n: u32, m: *mut u16) -> i32;
     pub fn OpenClipboard(h: H) -> i32;
     pub fn GetClipboardData(f: u32) -> H;
     pub fn CloseClipboard() -> i32;
@@ -58,6 +59,13 @@ pub type H = *mut c_void;
     pub fn waveOutPrepareHeader(h: H, w: *mut WAVEHDR, s: u32) -> u32;
     pub fn waveOutWrite(h: H, w: *mut WAVEHDR, s: u32) -> u32;
     pub fn timeBeginPeriod(p: u32) -> u32;
+}
+/// Windows says 59 or 119 for a monitor of 59.94 or 119.88 Hz, and 0 or 1 when it does not know.
+fn rate(hz: u32) -> u32 { match hz { 0 | 1 => 60, 23 | 29 | 47 | 59 | 74 | 99 | 119 | 143 | 164 | 239 | 359 => hz + 1, _ => hz } }
+/// Pictures a second for a monitor of `hz`: three to each of its own, or what `MAX_FPS` asks for, at the nearest multiple. 0: no limit.
+pub fn pace(most: f64, hz: u32) -> f64 {
+    let hz = hz as f64;
+    if most < 0.0 { 0.0 } else if most < 1.0 { hz * 3.0 } else { hz * (most / hz).round().max(1.0) }
 }
 pub fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
 
@@ -147,6 +155,14 @@ impl Window {
         }
     }
     pub fn size(&self) -> (i32, i32) { let mut r = RECT::default(); unsafe { GetClientRect(self.h, &mut r); } (r.r, r.b) }
+    /// How often the monitor the window is on shows a new picture, in Hz.
+    pub fn hz(&self) -> u32 {
+        // the monitor with its name behind the ten numbers, and what it is set to
+        let (mut mi, mut dm) = ([0i32; 26], [0u16; 110]);
+        mi[0] = 104; dm[34] = 220;
+        unsafe { if GetMonitorInfoW(MonitorFromWindow(self.h, 2), mi.as_mut_ptr()) == 0 || EnumDisplaySettingsW(mi[10..].as_ptr().cast(), !0, dm.as_mut_ptr()) == 0 { return 60 } }
+        rate(dm[92] as u32 | (dm[93] as u32) << 16)
+    }
     pub fn fullscreen(&mut self) {
         unsafe {
             if let Some(r) = self.full.take() {
@@ -157,7 +173,7 @@ impl Window {
                 GetWindowRect(self.h, &mut r);
                 self.full = Some(r);
                 let mut mi = [0i32; 10]; mi[0] = 40;
-                GetMonitorInfoW(MonitorFromWindow(self.h, 2), &mut mi);
+                GetMonitorInfoW(MonitorFromWindow(self.h, 2), mi.as_mut_ptr());
                 SetWindowLongPtrW(self.h, -16, 0x90000000u32 as isize);
                 SetWindowPos(self.h, std::ptr::null_mut(), mi[1], mi[2], mi[3] - mi[1], mi[4] - mi[2], 0x24);
             }
@@ -204,3 +220,12 @@ pub fn alt() -> bool { unsafe { GetKeyState(0x12) < 0 } }
 pub fn alert(s: &str) { unsafe { MessageBoxW(std::ptr::null_mut(), wide(s).as_ptr(), wide("RCL").as_ptr(), 0x10); } }
 
 pub fn clock() -> (u32, u32) { let mut t = [0u16; 8]; unsafe { GetLocalTime(&mut t) } (t[4] as u32, t[5] as u32) }
+
+#[cfg(test)]
+mod tests {
+    #[test] fn pictures_come_in_multiples_of_the_monitor() {
+        use super::{pace, rate};
+        for (says, hz) in [(119, 120), (120, 120), (59, 60), (143, 144), (165, 165), (0, 60)] { assert_eq!(rate(says), hz); assert_eq!(pace(0.0, rate(says)), hz as f64 * 3.0) }
+        assert_eq!([240.0, 300.0, 299.0, 1000.0, 30.0, -1.0].map(|m| pace(m, 120)), [240.0, 360.0, 240.0, 960.0, 120.0, 0.0]);
+    }
+}

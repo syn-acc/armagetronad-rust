@@ -88,17 +88,25 @@ fn run(server: Option<String>, shot: Option<(String, f64)>, menu: bool, bench: O
     // tests press keys on the hidden window: "0.5 k40;0.8 thello"
     let mut keys: Vec<(f64, String)> = script.map_or(vec![], |s| s.split(';').filter_map(|k| k.split_once(' ')).filter_map(|(t, k)| Some((t.parse().ok()?, k.to_string()))).collect());
     let (mut last, start, mut frames) = (Instant::now(), Instant::now(), 0u32);
-    let mut due = Instant::now();
+    let (mut due, mut drawn, mut since, mut hz, mut asked) = (Instant::now(), Instant::now(), 0.0, w.hz(), Instant::now());
     loop {
-        // a frame limit waits before the keys are read, so that it does not make them slower (0: no limit)
-        let most = a.cfg.f("MAX_FPS");
+        // the limit is for the pictures alone: while we ride, keys and steering go on at full speed between them. Tests and measurements get the number as it stands, for whole frames
+        let play = !test && b.is_none();
+        let ride = play && a.riding();
+        // the window may have gone to another monitor; never asked while riding, so that it cannot hold up a turn
+        if play && !ride && asked.elapsed().as_secs() >= 1 { hz = w.hz(); asked = Instant::now() }
+        let few = if play { win::pace(a.cfg.f("MAX_FPS"), hz) } else { a.cfg.f("MAX_FPS") };
+        let ride = ride && few >= 1.0;
+        // a frame limit waits before the keys are read, so that it does not make them slower
+        let most = if ride { 0.0 } else { few };
         if (!test || trace.is_some()) && most >= 1.0 {
             let gap = std::time::Duration::from_secs_f64(1.0 / most as f64);
             due = (due + gap).max(Instant::now() - gap);
             loop { let left = due.saturating_duration_since(Instant::now()); if left.is_zero() { break } match left.checked_sub(std::time::Duration::from_micros(700)) { Some(d) if d.as_micros() > 200 => std::thread::sleep(d), _ => std::hint::spin_loop() } }
         }
         while keys.first().is_some_and(|k| a.clock >= k.0) { let k = keys.remove(0); if let Some(p) = k.1.strip_prefix('=') { let px = a.draw(&mut r, size.0, size.1, true, 1.0 / 60.0); write_bmp(p, size.0, size.1, &px).map_err(|e| e.to_string())? } else { if let Some(b) = &mut b { b.say(&format!("key {:.1}", ms())) } if let Some(t) = &mut trace { let _ = std::io::Write::write_all(t, format!("K {:.5}\n", ms() / 1000.0).as_bytes()); } w.post(&k.1) } }
-        for i in w.pump() { if !test || script.is_some() { a.input(i) } }
+        let mut key = false;
+        for i in w.pump() { if !test || script.is_some() { key |= matches!(i, In::Key(..)); a.input(i) } }
         a.eat = false; // the unwanted character always comes along with its key
         if a.window { a.window = false; gl::vsync(!test && a.cfg.i("ARMAGETRON_VSYNC") < 2); if !test { if a.cfg.b("FULLSCREEN") != w.is_full() { w.fullscreen() } if let Some(s) = pair(a.cfg.s("WINDOW_SIZE")) { if a.full { w.resize(s.0, s.1) } } a.full = false } }
         let real = last.elapsed().as_secs_f64();
@@ -110,7 +118,15 @@ fn run(server: Option<String>, shot: Option<(String, f64)>, menu: bool, bench: O
         if !test { let g = a.cfg.b("MOUSE_GRAB"); if g || a.grabbed { a.grabbed = g; w.hold(g) } }
         if a.quit { break }
         let (ww, hh) = if test { size } else { w.size() };
-        frames += 1;
+        since += dt;
+        if ride {
+            // a key shows at once; otherwise the next picture waits for its time
+            let gap = std::time::Duration::from_secs_f64(1.0 / few as f64);
+            if !key && !a.shot && drawn.elapsed() < gap { while last.elapsed().as_micros() < 250 { std::hint::spin_loop() } continue }
+            drawn = if key { Instant::now() } else { (drawn + gap).max(Instant::now() - gap) };
+        }
+        let dt = std::mem::take(&mut since);
+        frames += 1; a.frames.0 += 1;
         if ww < 8 || hh < 8 { std::thread::sleep(std::time::Duration::from_millis(30)); continue }
         let done = shot.as_ref().is_some_and(|s| a.clock >= s.1);
         let grab = std::mem::take(&mut a.shot);
@@ -502,6 +518,8 @@ impl App {
             },
         }
     }
+    /// Our own bike is on the grid and no menu is open: the moment of a key counts.
+    fn riding(&self) -> bool { !self.ui.open() && self.turns() >= 0 }
     fn turns(&self) -> i32 { self.game.as_ref().and_then(|g| g.world().cyc.get(g.me()?)).map_or(-1, |c| if c.alive { c.turns as i32 } else { -2 }) }
     fn brake(&mut self, on: bool) { match &mut self.game { Some(Game::N(c)) => c.brake(on), Some(Game::L(l)) => l.world.set_brake(local::ME, on), None => {} } }
     /// Watches another player once our own is out.
@@ -527,7 +545,7 @@ impl App {
 
     fn update(&mut self, dt: f64) {
         self.clock += dt;
-        self.frames.0 += 1; self.frames.1 += dt;
+        self.frames.1 += dt;
         if self.frames.1 >= 1.0 { self.fps = (self.frames.0 as f64 / self.frames.1).round() as u32; self.frames = (0, 0.0) }
         if let Some(b) = self.browser.as_mut().filter(|_| self.ui.page.is_none()) {
             b.poll(&self.cfg); b.repeat(&mut self.cfg);
