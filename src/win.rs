@@ -25,6 +25,7 @@ pub type H = *mut c_void;
     pub fn GetWindowRect(h: H, r: *mut RECT) -> i32;
     pub fn AdjustWindowRect(r: *mut RECT, s: u32, m: i32) -> i32;
     pub fn LoadCursorW(i: H, n: usize) -> H;
+    pub fn LoadIconW(i: H, n: usize) -> H;
     pub fn SetProcessDPIAware() -> i32;
     pub fn GetSystemMetrics(i: i32) -> i32;
     pub fn SetWindowLongPtrW(h: H, i: i32, v: isize) -> isize;
@@ -117,7 +118,7 @@ impl Window {
             timeBeginPeriod(1);
             let inst = GetModuleHandleW(std::ptr::null());
             let (cn, n) = (wide("rclrust"), std::ptr::null_mut());
-            let c = WNDCLASSW { style: 0x23, proc_, a: 0, b: 0, inst, icon: n, cursor: LoadCursorW(n, 32512), brush: n, menu: std::ptr::null(), name: cn.as_ptr() };
+            let c = WNDCLASSW { style: 0x23, proc_, a: 0, b: 0, inst, icon: LoadIconW(inst, 1), cursor: LoadCursorW(n, 32512), brush: n, menu: std::ptr::null(), name: cn.as_ptr() };
             RegisterClassW(&c);
             let mut r = RECT { l: 0, t: 0, r: w, b: h };
             AdjustWindowRect(&mut r, STYLE, 0);

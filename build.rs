@@ -1,4 +1,5 @@
-//! Compiles Lua for plugins (src/lua/shim.c) with gcc: the only C in the client. RCL_CC names another compiler.
+//! Compiles Lua for plugins (src/lua/shim.c) with gcc: the only C in the client,
+//! and puts the icon (src/rcl.ico) into the program with windres from the same place. RCL_CC names another compiler.
 use std::{env, process::Command};
 fn main() {
     println!("cargo:rerun-if-changed=src/lua");
@@ -18,4 +19,11 @@ fn main() {
     assert!(Command::new(ar).args(["crs", &lib, &obj]).status().is_ok_and(|s| s.success()), "ar failed");
     println!("cargo:rustc-link-search=native={out}");
     println!("cargo:rustc-link-lib=static=lua");
+    println!("cargo:rerun-if-changed=src/rcl.rc");
+    println!("cargo:rerun-if-changed=src/rcl.ico");
+    let (res, tool) = (format!("{out}/icon.o"), std::path::Path::new(cc).with_file_name("windres"));
+    let mut c = Command::new(&tool);
+    if let Some(d) = tool.parent().filter(|d| d.is_absolute()) { c.env("PATH", format!("{};{}", d.display(), env::var("PATH").unwrap_or_default())); }
+    if c.args(["-O", "coff", "src/rcl.rc", &res]).status().is_ok_and(|s| s.success()) { println!("cargo:rustc-link-arg-bins={res}") }
+    else { println!("cargo:warning=windres did not run: this build has no icon") }
 }

@@ -2,3 +2,4 @@ src/plug/test/list.txt -text
 tools/bench/original.patch -text
 tools/bench/*.sh text eol=lf
 tools/bench/*.cfg text eol=lf
+src/rcl.ico binary
