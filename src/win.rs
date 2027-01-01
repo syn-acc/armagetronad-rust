@@ -31,6 +31,7 @@ pub type H = *mut c_void;
     pub fn SetWindowLongPtrW(h: H, i: i32, v: isize) -> isize;
     pub fn SetWindowPos(h: H, a: H, x: i32, y: i32, w: i32, hh: i32, f: u32) -> i32;
     pub fn MonitorFromWindow(h: H, f: u32) -> H;
+    pub fn ShowWindow(h: H, n: i32) -> i32;
     pub fn GetMonitorInfoW(h: H, m: *mut i32) -> i32;
     pub fn EnumDisplaySettingsW(d: *const u16, n: u32, m: *mut u16) -> i32;
     pub fn OpenClipboard(h: H) -> i32;
@@ -50,11 +51,14 @@ pub type H = *mut c_void;
 }
 #[link(name = "kernel32")] extern "system" {
     pub fn GetModuleHandleW(n: *const u16) -> H;
+    pub fn GetCurrentProcess() -> H;
+    pub fn TerminateProcess(p: H, code: u32) -> i32;
     pub fn GetProcAddress(m: H, n: *const u8) -> H;
     pub fn GetLocalTime(t: *mut [u16; 8]);
     pub fn GlobalLock(h: H) -> *const u16;
     pub fn GlobalUnlock(h: H) -> i32;
 }
+#[link(name = "dwmapi")] extern "system" { fn DwmSetWindowAttribute(h: H, a: u32, v: *const i32, n: u32) -> i32; }
 #[link(name = "winmm")] extern "system" {
     pub fn waveOutOpen(h: *mut H, d: u32, f: *const WAVEFMT, c: usize, i: usize, fl: u32) -> u32;
     pub fn waveOutPrepareHeader(h: H, w: *mut WAVEHDR, s: u32) -> u32;
@@ -156,6 +160,8 @@ impl Window {
         }
     }
     pub fn size(&self) -> (i32, i32) { let mut r = RECT::default(); unsafe { GetClientRect(self.h, &mut r); } (r.r, r.b) }
+    /// Away at once, without the fading Windows does.
+    pub fn hide(&self) { unsafe { DwmSetWindowAttribute(self.h, 3, &1, 4); ShowWindow(self.h, 0); } }
     /// How often the monitor the window is on shows a new picture, in Hz.
     pub fn hz(&self) -> u32 {
         // the monitor with its name behind the ten numbers, and what it is set to
@@ -220,6 +226,8 @@ pub fn ctrl() -> bool { unsafe { GetKeyState(0x11) < 0 } }
 pub fn alt() -> bool { unsafe { GetKeyState(0x12) < 0 } }
 pub fn alert(s: &str) { unsafe { MessageBoxW(std::ptr::null_mut(), wide(s).as_ptr(), wide("RCL").as_ptr(), 0x10); } }
 
+/// Ends the program at once, without waiting for the sound and the graphics driver to tidy up. Everything must be saved by now.
+pub fn end() -> ! { unsafe { TerminateProcess(GetCurrentProcess(), 0); } std::process::exit(0) }
 pub fn clock() -> (u32, u32) { let mut t = [0u16; 8]; unsafe { GetLocalTime(&mut t) } (t[4] as u32, t[5] as u32) }
 
 #[cfg(test)]

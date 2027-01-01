@@ -150,8 +150,11 @@ fn run(server: Option<String>, shot: Option<(String, f64)>, menu: bool, bench: O
         // a traced ride runs as fast as it can, like a real one
         else if dt != 1.0 / 60.0 && trace.is_none() { std::thread::sleep(std::time::Duration::from_millis(8)) }
     }
+    // the window goes first, and the server hears that we left; the rest happens out of sight
+    if !test { if a.grabbed { w.hold(false) } w.hide() }
+    if let Some(Game::N(c)) = &mut a.game { c.quit() }
     a.plug.save_all(); a.plug.quit();
-    if !test { if a.grabbed { w.hold(false) } a.cfg.save() }
+    if !test { a.browser = None; a.cfg.save(); drop(trace); win::end() }
     Ok(())
 }
 /// `--bench file`: times on the clock on the wall, to compare with other clients measured the same way.
